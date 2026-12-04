@@ -1,0 +1,23 @@
+/* Reader (web) ana ekranı: Android'deki yerel üst çubuğun karşılığı ve web'e özgü parçalar */
+.hbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 8px 0 16px;
+  background: #1F3A5F; color: #fff; font-size: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+.hbar b { flex: 1; font-weight: 600; letter-spacing: .01em; }
+.hlogo { width: 22px; height: 26px; background: #fff; border-radius: 3px; position: relative; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 4px; }
+.hlogo::after { content: ""; position: absolute; right: 0; top: 0; border: 4px solid #B9CCE4; border-top-color: #1F3A5F; border-right-color: #1F3A5F; }
+.hlogo i { display: block; height: 3px; border-radius: 1px; background: #2B579A; }
+.hlogo i:nth-child(2) { background: #217346; }
+.hlogo i:nth-child(3) { background: #D24726; width: 66%; }
+.hnight { width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; color: #fff; font-size: 20px; }
+.hnight:active { background: rgba(255,255,255,.15); }
+.openCard.busy { opacity: .6; pointer-events: none; }
+.install { margin-top: 14px; background: #fff; border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); font-size: 14px; line-height: 1.5; }
+.install p { margin: 6px 0 4px; color: #4a5568; }
+.share { display: inline-block; width: 14px; height: 16px; vertical-align: -2px; border: 2px solid #2B6CB0; border-top: 0; border-radius: 0 0 3px 3px; position: relative; margin: 0 2px; }
+.share::before { content: ""; position: absolute; left: 3px; top: -7px; width: 2px; height: 11px; background: #2B6CB0; }
+.share::after { content: ""; position: absolute; left: 1px; top: -7px; width: 4px; height: 4px; border-left: 2px solid #2B6CB0; border-top: 2px solid #2B6CB0; transform: rotate(45deg); }
+.foot { text-align: center; color: #8a94a3; font-size: 12px; margin-top: 28px; }
+.drop { position: fixed; inset: 0; z-index: 50; background: rgba(31,58,95,.85); color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 600; }
+.drop div { border: 3px dashed rgba(255,255,255,.7); border-radius: 18px; padding: 40px 60px; }
+html.night .hbar { background: #1E2329; }
+html.night .install { background: #1e2329; color: #dde3ea; box-shadow: none; }
+html.night .install p { color: #aab4c0; }

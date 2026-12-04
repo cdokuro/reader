@@ -1,0 +1,26 @@
+diff --git a/crates/engine/src/chart_svg.rs b/crates/engine/src/chart_svg.rs
+index f5f4304..74d0423 100644
+--- a/crates/engine/src/chart_svg.rs
++++ b/crates/engine/src/chart_svg.rs
+@@ -24,7 +24,7 @@ impl gridcraft_chart::Measure for HelveticaMeasure {
+ 
+ /// `chart` of sheet `sheet` as an `<svg>` element placed by `style`, `None` for a degenerate size,
+ /// or an error for an element longer than `budget` bytes.
+-pub(crate) fn chart_svg(wb: &Workbook, sheet: usize, chart: &Chart, style: &str, budget: usize) -> crate::Result<Option<String>> {
++pub fn chart_svg(wb: &Workbook, sheet: usize, chart: &Chart, style: &str, budget: usize) -> crate::Result<Option<String>> {
+     let (w, h) = (chart.anchor.width.min(MAX_SIDE), chart.anchor.height.min(MAX_SIDE));
+     if !(w >= 1.0 && h >= 1.0) {
+         return Ok(None);
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index d779bdf..d21e69e 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -9,7 +9,7 @@
+ pub mod catalog;
+ pub mod cf;
+ pub mod chart_data;
+-mod chart_svg;
++pub mod chart_svg;
+ mod clip_html;
+ pub mod cmd;
+ pub mod display;

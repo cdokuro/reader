@@ -1,0 +1,29 @@
+[package]
+name = "reader-grid"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Reader: GridCraft hesap tablosu motorunun WebView'e açılan ince köprüsü (WebAssembly)"
+publish = false
+
+# GridCraft'ın kendi çalışma alanına katılmadan, kendi başına derlenir.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+gridcraft-engine = { path = "../../vendor/gridcraft/crates/engine" }
+gridcraft-model = { path = "../../vendor/gridcraft/crates/model" }
+gridcraft-core = { path = "../../vendor/gridcraft/crates/core" }
+serde_json = "1"
+wasm-bindgen = "=0.2.129"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 0
+strip = true

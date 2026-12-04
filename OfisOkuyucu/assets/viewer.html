@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<script>
+  // PC görünümü: belge türüne göre masaüstü genişliğinde sayfa; WebView açılışta ekrana sığdırır,
+  // kullanıcı iki parmakla yakınlaştırır/uzaklaştırır.
+  (function () {
+    var name = '', night = false, q = location.search;
+    try { name = (window.Android && Android.getName()) || ''; night = !!(window.Android && Android.isNight()); } catch (e) { }
+    var ext = (name.split('.').pop() || '').toLowerCase();
+    var sheet = /^(xlsx|xlsm|xls|csv|tsv|ods|xlsb)$/.test(ext);
+    var present = /present=1/.test(q), read = /read=1/.test(q) && !sheet;
+    var w = /^(docx?|docm|dotx|rtf|txt|odt|pdf)$/.test(ext) ? 900 : 1280;
+    var vp = (present || read) ? 'width=device-width, initial-scale=1, user-scalable=yes, maximum-scale=6'
+      : 'width=' + w + ', user-scalable=yes, minimum-scale=0.1, maximum-scale=10';
+    document.write('<meta name="viewport" content="' + vp + '">');
+    var cls = [];
+    if (night) cls.push('night');
+    if (read) cls.push('read');
+    if (present) cls.push('present');
+    document.documentElement.className = cls.join(' ');
+  })();
+</script>
+<title>Reader</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="viewerBody">
+<div id="picker" hidden><input type="file" id="fileInput"></div>
+<div id="tabs" hidden></div>
+<div id="content"></div>
+<div id="loading"><div class="spin"></div><div id="loadingText">Açılıyor…</div></div>
+<!-- Kütüphaneler belge türüne göre viewer.js tarafından yalnızca gerektiğinde yüklenir -->
+<script src="viewer.js"></script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reader</title>
+<link rel="stylesheet" href="style.css">
+<script>
+  try { if (window.Android && Android.isNight()) document.documentElement.className = 'night'; } catch (e) { }
+  window.setNight = function (on) { document.documentElement.classList.toggle('night', !!on); };
+</script>
+</head>
+<body class="homeBody">
+<main id="home">
+  <button id="open" class="openCard">
+    <span class="openIcon">＋</span>
+    <span class="openText"><b>Dosya aç</b><small>Word · Excel · PowerPoint · PDF · metin</small></span>
+  </button>
+
+  <section id="recentWrap" hidden>
+    <div class="recentHead">
+      <h2>Son açılanlar</h2>
+      <button id="clearRecent" class="link">Tümünü temizle</button>
+    </div>
+    <input id="filter" class="filter" type="search" placeholder="Son dosyalarda ara…" autocomplete="off">
+    <div id="recent" class="cards"></div>
+    <p id="noMatch" class="muted" hidden>Eşleşen dosya yok.</p>
+  </section>
+
+  <section id="empty" class="empty" hidden>
+    <div class="emptyArt">
+      <span class="tag w">W</span><span class="tag x">X</span><span class="tag p">P</span><span class="tag f">PDF</span>
+    </div>
+    <h2>Henüz dosya açmadınız</h2>
+    <p>Belgeleriniz internet olmadan, yalnızca telefonunuzda açılır. WhatsApp'ta veya Dosyalar'da bir belgeye dokunup <b>Birlikte aç → Reader</b> da diyebilirsiniz.</p>
+  </section>
+</main>
+<script>
+(function () {
+  var isAndroid = typeof window.Android !== 'undefined';
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var KIND = {
+    word: ['W', 'Word', '#2B579A'], excel: ['X', 'Excel', '#217346'], ppt: ['P', 'PowerPoint', '#C43E1C'],
+    pdf: ['PDF', 'PDF', '#D93025'], text: ['T', 'Metin', '#5f6b7a']
+  };
+  function getRecent() { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { return []; } }
+  function setRecent(l) { localStorage.setItem('recent', JSON.stringify(l)); }
+  function when(t) {
+    var d = new Date(t), now = new Date();
+    var hm = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    var day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (t >= day) return 'Bugün ' + hm;
+    if (t >= day - 86400000) return 'Dün ' + hm;
+    return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  }
+  function render() {
+    var list = getRecent(), q = $('filter').value.trim().toLocaleLowerCase('tr-TR');
+    $('recentWrap').hidden = !list.length;
+    $('empty').hidden = !!list.length;
+    var shown = list.filter(function (r) { return !q || r.name.toLocaleLowerCase('tr-TR').indexOf(q) >= 0; });
+    $('noMatch').hidden = !!shown.length || !list.length;
+    var box = $('recent'); box.innerHTML = '';
+    shown.forEach(function (r) {
+      var k = KIND[r.kind] || KIND.text;
+      var card = document.createElement('div');
+      card.className = 'card';
+      var thumb = isAndroid ? '/thumb/' + Android.thumbFor(r.uri) + '?t=' + (r.t || 0) : '';
+      card.innerHTML =
+        '<div class="thumb" style="--c:' + k[2] + '">' +
+          '<span class="ph">' + k[0] + '</span>' +
+          (thumb ? '<img src="' + thumb + '" alt="" onerror="this.remove()">' : '') +
+          '<span class="kind" style="background:' + k[2] + '">' + k[1] + '</span>' +
+        '</div>' +
+        '<div class="meta"><b>' + esc(r.name) + '</b><small>' + when(r.t) + '</small></div>' +
+        '<button class="rm" aria-label="Listeden kaldır">✕</button>';
+      card.onclick = function () { if (isAndroid) Android.openUri(r.uri); };
+      card.querySelector('.rm').onclick = function (e) {
+        e.stopPropagation();
+        setRecent(getRecent().filter(function (x) { return x.uri !== r.uri; }));
+        if (isAndroid) Android.deleteThumb(r.uri);
+        render();
+      };
+      box.appendChild(card);
+    });
+  }
+  $('open').onclick = function () { if (isAndroid) Android.pickFile(); else location.href = 'viewer.html'; };
+  $('filter').oninput = render;
+  $('clearRecent').onclick = function () {
+    getRecent().forEach(function (r) { if (isAndroid) Android.deleteThumb(r.uri); });
+    localStorage.removeItem('recent');
+    render();
+  };
+  render();
+})();
+</script>
+</body>
+</html>

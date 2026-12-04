@@ -1,0 +1,51 @@
+/* Reader (web): görünür alanı izleyen arayüz katmanı. Ölçüler telefon pikselinde. */
+#webui { position: fixed; left: 0; top: 0; z-index: 100; transform-origin: 0 0; pointer-events: none;
+  font: 16px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1c2430; }
+#webui > * { pointer-events: auto; }
+#webui [hidden] { display: none !important; }
+#webui button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wbar, .wsearch { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 2px;
+  padding: 0 4px; background: #1F3A5F; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.wtitle { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+.wi { flex: none; width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; color: inherit; display: grid; place-items: center; padding: 0; }
+.wi:active { background: rgba(255,255,255,.16); }
+.wi svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wi svg circle[r="1"], .wi svg circle[r="1.6"] { fill: currentColor; stroke: none; }
+.wsearch input { flex: 1; min-width: 0; height: 36px; border: 0; border-radius: 18px; padding: 0 14px; font-size: 16px; background: #fff; color: #1c2430; outline: none; margin-left: 6px; }
+.wcnt { flex: none; font-size: 13px; opacity: .9; min-width: 34px; text-align: center; white-space: nowrap; }
+.wpill { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: rgba(31,58,95,.92); color: #fff;
+  font-size: 13px; padding: 7px 14px; border-radius: 16px; white-space: nowrap; transition: opacity .4s; pointer-events: none !important; }
+.wpill.dim { opacity: .35; }
+.wsave { position: absolute; right: 14px; bottom: 14px; border: 0; border-radius: 22px; padding: 11px 20px; background: #217346; color: #fff; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.wexit { position: absolute; right: 12px; top: 12px; width: 40px; height: 40px; border: 0; border-radius: 20px; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; }
+.wexit svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.wshade { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+.wsheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 72%; overflow: auto; -webkit-overflow-scrolling: touch; background: #fff;
+  border-radius: 16px 16px 0 0; padding: 6px 0 calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -2px 12px rgba(0,0,0,.25); }
+.wsh { font-size: 13px; font-weight: 600; color: #5f6b7a; padding: 12px 16px 6px; text-transform: uppercase; letter-spacing: .04em; }
+.witem { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 12px 16px; color: inherit; }
+.witem span { display: block; font-size: 16px; }
+.witem small { display: block; font-size: 13px; color: #7a8595; margin-top: 2px; }
+.witem:active { background: #eef2f7; }
+.wmodal { position: absolute; left: 16px; right: 16px; top: 18%; background: #fff; border-radius: 16px; padding: 18px; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
+.wmh { font-weight: 600; font-size: 17px; margin-bottom: 12px; }
+.wmodal input { width: 100%; box-sizing: border-box; height: 44px; font-size: 17px; border: 1.5px solid #c9d3e0; border-radius: 10px; padding: 0 12px; outline: none; }
+.wmodal input:focus { border-color: #1F3A5F; }
+.wmn { font-size: 13px; color: #6b7685; margin: 8px 0 12px; line-height: 1.4; }
+.wmb { display: flex; gap: 8px; align-items: center; }
+.wmb span { flex: 1; }
+.wtext { border: 0; background: none; color: #1F3A5F; font-weight: 600; padding: 10px 12px; border-radius: 10px; }
+.wok { border: 0; background: #1F3A5F; color: #fff; font-weight: 600; padding: 10px 20px; border-radius: 10px; }
+.wtoast { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); background: #263238; color: #fff; font-size: 14px; padding: 10px 16px; border-radius: 10px; max-width: 86%; text-align: center; }
+#webui #loading { position: absolute; font-size: 16px; }
+#webui .spin { width: 44px; height: 44px; }
+::highlight(hit) { background: #FFE082; color: inherit; }
+::highlight(hitcur) { background: #F57F17; color: #fff; }
+
+html.night #webui .wbar, html.night #webui .wsearch { background: #1E2329; }
+html.night .wsheet, html.night .wmodal { background: #1e2329; color: #dde3ea; }
+html.night .witem:active { background: #2a3139; }
+html.night .wmodal input { background: #121212; color: #dde3ea; border-color: #3a434d; }
+html.night .wtext { color: #9ec1ee; }
+
+@media print { #webui { display: none !important; } body { padding-top: 0 !important; } }

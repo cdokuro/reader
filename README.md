@@ -1,0 +1,69 @@
+# Reader
+
+Word, Excel, PowerPoint, PDF ve metin dosyalarını **internetsiz, yalnızca cihazda** açan okuyucu.
+Android uygulaması (APK) ve iPhone / tarayıcı için kurulabilir web uygulaması (PWA).
+
+- **Word (.docx):** gerçek sayfa düzeni (sayfa sayfa, Word'deki gibi), içindekiler, arama. Eski .doc ve .rtf de açılır.
+- **Excel (.xlsx, .xls, .csv):** biçimler, birleştirilmiş hücreler, grafikler; **düzenleme** ve canlı formül hesaplama, .xlsx olarak kaydetme. Türkçe sayı biçimi (1.234,50).
+- **PowerPoint (.pptx, .ppt):** slaytlar, sunum modu (kaydırarak geçiş).
+- **PDF:** sayfa sayfa çizim, metin araması, yazdırma.
+- PC görünümü (iki parmakla yakınlaştırma), okuma modu, gece modu, kaldığın yerden devam, son açılanlar.
+
+Uygulamanın internet izni yoktur; dosyalar hiçbir sunucuya gönderilmez. Web sürümünde dosyalar tarayıcının
+kendi deposunda (IndexedDB) tutulur.
+
+## İndir
+
+[Releases](../../releases) sayfasında:
+
+- `Reader.apk`: Android 8.0 ve üstü
+- `reader-web.zip`: web sürümü; bir HTTPS sitesinin bir klasörüne (ör. `/reader/`) olduğu gibi açılır.
+  iPhone'da Safari → Paylaş → **Ana Ekrana Ekle** ile uygulama gibi çalışır.
+
+## Yapı
+
+```
+OfisOkuyucu/
+  src/, res/, AndroidManifest.xml   Android kabuğu (WebView, yerel PDF çizici, dosya erişimi)
+  assets/                           görüntüleyici (HTML/JS) ve derlenmiş motorlar (WebAssembly)
+  engine/                           Excel motoru köprüsü (Rust → wasm, GridCraft)
+  word-engine/                      Word sayfa düzeni köprüsü (Rust → wasm, WordCraft)
+  pdf-engine/                       web için PDF çizici (Rust → wasm, hayro)
+  web/                              web sürümünün kabuğu (Android köprüsünün karşılığı, service worker)
+vendor/
+  gridcraft, wordcraft              git alt modülleri (sabit sürümde)
+  hayro-stack/                      craft-libs içindeki yamalı hayro / vello kopyaları
+test-samples/                       deneme dosyaları
+```
+
+## Derleme
+
+Derlenmiş motorlar (`assets/grid`, `assets/word`, `web/pdf`) depodadır; yalnızca APK için Rust gerekmez.
+
+```bash
+git clone --recursive https://github.com/cdokuro/reader
+cd reader/OfisOkuyucu
+
+# Android APK (Android SDK build-tools 36, platform 35, JDK 17+; Gradle gerekmez)
+echo 'READER_KS_PASS=parolaniz' > signing.env   # ilk derlemede release.keystore oluşturulur
+bash build.sh                                   # DEBUG=1 bash build.sh: hata ayıklanabilir sürüm
+
+# Web sürümü -> OfisOkuyucu/web-dist
+python web/build-web.py
+```
+
+Motorları yeniden derlemek için Rust (`wasm32-unknown-unknown` hedefi) ve `wasm-bindgen` 0.2.129 gerekir:
+`engine/build-engine.sh`, `word-engine/build-word.sh`, `pdf-engine/build-pdf.sh`.
+
+`release.keystore` ve `signing.env` depoya girmez. Anahtarı yedekleyin: aynı anahtar olmadan güncellemeler
+eski kurulumun üstüne yüklenemez.
+
+## Lisans
+
+MIT veya Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
+
+Kullanılan açık kaynak bileşenler: [GridCraft](https://github.com/storytold/gridcraft) ve
+[WordCraft](https://github.com/storytold/wordcraft) (Apache-2.0), hayro ve vello (MIT / Apache-2.0,
+[craft-libs](https://github.com/storytold/craft-libs) kopyaları), SheetJS Community Edition (Apache-2.0),
+mammoth.js (BSD-2-Clause), JSZip (MIT), Inter / Source Sans 3 / Source Serif 4 / JetBrains Mono yazı tipleri (OFL).
+Bu proje bu bileşenlerin sahipleriyle bağlantılı değildir.

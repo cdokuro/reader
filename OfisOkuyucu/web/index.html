@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reader · Belge okuyucu</title>
+<meta name="description" content="Word, Excel, PowerPoint ve PDF dosyalarını internetsiz, yalnızca cihazınızda açan okuyucu.">
+<meta name="theme-color" content="#1F3A5F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reader">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="home.css">
+<script>
+  if (localStorage.getItem('night') === '1') document.documentElement.className = 'night';
+</script>
+</head>
+<body class="homeBody">
+<header class="hbar">
+  <span class="hlogo" aria-hidden="true"><i></i><i></i><i></i></span>
+  <b>Reader</b>
+  <button id="night" class="hnight" aria-label="Gece modu"></button>
+</header>
+<main id="home">
+  <button id="open" class="openCard">
+    <span class="openIcon">＋</span>
+    <span class="openText"><b>Dosya aç</b><small>Word · Excel · PowerPoint · PDF · metin</small></span>
+  </button>
+  <input id="file" type="file" hidden
+    accept=".docx,.docm,.dotx,.doc,.rtf,.odt,.xlsx,.xlsm,.xls,.xltx,.ods,.csv,.tsv,.pptx,.ppsx,.pptm,.ppt,.pdf,.txt,.md,.json,.xml,.log,application/pdf,text/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.ms-excel,application/vnd.ms-powerpoint">
+
+  <section id="install" class="install" hidden>
+    <b>iPhone'a uygulama gibi ekleyin</b>
+    <p>Safari'de <span class="share" aria-label="Paylaş"></span> <b>Paylaş</b> → <b>Ana Ekrana Ekle</b>'ye dokunun. Reader ana ekranınızda simgesiyle açılır ve internetsiz de çalışır.</p>
+    <button id="installClose" class="link">Tamam</button>
+  </section>
+
+  <section id="recentWrap" hidden>
+    <div class="recentHead">
+      <h2>Son açılanlar</h2>
+      <button id="clearRecent" class="link">Tümünü temizle</button>
+    </div>
+    <input id="filter" class="filter" type="search" placeholder="Son dosyalarda ara…" autocomplete="off">
+    <div id="recent" class="cards"></div>
+    <p id="noMatch" class="muted" hidden>Eşleşen dosya yok.</p>
+  </section>
+
+  <section id="empty" class="empty" hidden>
+    <div class="emptyArt">
+      <span class="tag w">W</span><span class="tag x">X</span><span class="tag p">P</span><span class="tag f">PDF</span>
+    </div>
+    <h2>Henüz dosya açmadınız</h2>
+    <p>Belgeleriniz hiçbir sunucuya yüklenmez; yalnızca bu cihazda, tarayıcının içinde açılır. Bir kez açıldıktan sonra internet olmadan da çalışır.</p>
+  </section>
+  <p class="foot">Dosyalar cihazınızdan çıkmaz · Son 15 dosya bu tarayıcıda saklanır</p>
+</main>
+<div id="drop" class="drop" hidden><div>Dosyayı buraya bırakın</div></div>
+<script src="store.js"></script>
+<script>
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var KIND = {
+    word: ['W', 'Word', '#2B579A'], excel: ['X', 'Excel', '#217346'], ppt: ['P', 'PowerPoint', '#C43E1C'],
+    pdf: ['PDF', 'PDF', '#D93025'], text: ['T', 'Metin', '#5f6b7a']
+  };
+  function kindOf(name) {
+    var e = (name.split('.').pop() || '').toLowerCase();
+    if (/^(docx?|docm|dotx|rtf|odt)$/.test(e)) return 'word';
+    if (/^(xlsx?|xlsm|xltx|ods|csv|tsv)$/.test(e)) return 'excel';
+    if (/^(pptx?|ppsx|pptm)$/.test(e)) return 'ppt';
+    if (e === 'pdf') return 'pdf';
+    return 'text';
+  }
+  function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function getRecent() { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { return []; } }
+  function setRecent(l) { localStorage.setItem('recent', JSON.stringify(l)); }
+  function when(t) {
+    var d = new Date(t), now = new Date();
+    var hm = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    var day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (t >= day) return 'Bugün ' + hm;
+    if (t >= day - 86400000) return 'Dün ' + hm;
+    return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  }
+  function viewer(id, name) { location.href = 'viewer.html?id=' + encodeURIComponent(id) + '&n=' + encodeURIComponent(name); }
+
+  function openFile(f) {
+    if (!f) return;
+    if (f.size > 150 * 1048576) { alert('Dosya çok büyük (' + fmtSize(f.size) + ').'); return; }
+    var id = ReaderStore.idFor(f);
+    $('open').classList.add('busy');
+    ReaderStore.put(id, f.name, f).then(function () { viewer(id, f.name); }).catch(function (e) {
+      $('open').classList.remove('busy');
+      alert('Dosya bu tarayıcıda açılamadı: ' + (e && e.message ? e.message : e));
+    });
+  }
+  $('open').onclick = function () { $('file').value = ''; $('file').click(); };
+  $('file').onchange = function (e) { openFile(e.target.files[0]); };
+
+  function render(have) {
+    var list = getRecent().filter(function (r) { return r.uri && r.uri.indexOf('web:') === 0 && (!have || have[r.uri.slice(4)]); });
+    var q = $('filter').value.trim().toLocaleLowerCase('tr-TR');
+    $('recentWrap').hidden = !list.length;
+    $('empty').hidden = !!list.length;
+    var shown = list.filter(function (r) { return !q || r.name.toLocaleLowerCase('tr-TR').indexOf(q) >= 0; });
+    $('noMatch').hidden = !!shown.length || !list.length;
+    var box = $('recent'); box.innerHTML = '';
+    shown.forEach(function (r) {
+      var k = KIND[r.kind] || KIND[kindOf(r.name)] || KIND.text, id = r.uri.slice(4);
+      var card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML =
+        '<div class="thumb" style="--c:' + k[2] + '">' +
+          '<span class="ph">' + k[0] + '</span>' +
+          '<span class="kind" style="background:' + k[2] + '">' + k[1] + '</span>' +
+        '</div>' +
+        '<div class="meta"><b>' + esc(r.name) + '</b><small>' + when(r.t) + (have && have[id] ? ' · ' + fmtSize(have[id]) : '') + '</small></div>' +
+        '<button class="rm" aria-label="Listeden kaldır">✕</button>';
+      card.onclick = function () { viewer(id, r.name); };
+      card.querySelector('.rm').onclick = function (e) {
+        e.stopPropagation();
+        setRecent(getRecent().filter(function (x) { return x.uri !== r.uri; }));
+        ReaderStore.remove(id).catch(function () { });
+        if (have) delete have[id];
+        render(have);
+      };
+      box.appendChild(card);
+    });
+  }
+  var have = null;
+  function refresh() {
+    listIds().then(function (h) { have = h; render(have); }).catch(function () { render(null); });
+  }
+  function listIds() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open('reader', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('files', { keyPath: 'id' }); };
+      r.onerror = function () { rej(r.error); };
+      r.onsuccess = function () {
+        var out = {}, t = r.result.transaction('files', 'readonly'), c = t.objectStore('files').openCursor();
+        c.onsuccess = function () { var cur = c.result; if (cur) { out[cur.value.id] = cur.value.size; cur.continue(); } };
+        t.oncomplete = function () { res(out); };
+        t.onerror = function () { rej(t.error); };
+      };
+    });
+  }
+  $('filter').oninput = function () { render(have); };
+  $('clearRecent').onclick = function () {
+    if (!confirm('Son açılanlar listesi ve bu tarayıcıda saklanan dosya kopyaları silinsin mi?')) return;
+    localStorage.removeItem('recent');
+    ReaderStore.clear().catch(function () { });
+    have = {}; render(have);
+  };
+  window.addEventListener('pageshow', refresh);
+
+  // Gece modu
+  function setNightIcon() { $('night').textContent = document.documentElement.classList.contains('night') ? '☀' : '☾'; }
+  $('night').onclick = function () {
+    var on = !document.documentElement.classList.contains('night');
+    document.documentElement.classList.toggle('night', on);
+    localStorage.setItem('night', on ? '1' : '0');
+    setNightIcon();
+  };
+  setNightIcon();
+
+  // iPhone'da Safari'deyken "Ana Ekrana Ekle" ipucu
+  var ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (ios && !standalone && localStorage.getItem('installHint') !== '0') $('install').hidden = false;
+  $('installClose').onclick = function () { localStorage.setItem('installHint', '0'); $('install').hidden = true; };
+
+  // Masaüstünde sürükle-bırak
+  var dz = $('drop'), depth = 0;
+  window.addEventListener('dragenter', function (e) { if (e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) { depth++; dz.hidden = false; } });
+  window.addEventListener('dragleave', function () { if (--depth <= 0) { depth = 0; dz.hidden = true; } });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) { e.preventDefault(); depth = 0; dz.hidden = true; openFile(e.dataTransfer.files[0]); });
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
+})();
+</script>
+</body>
+</html>

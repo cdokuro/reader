@@ -1,0 +1,6 @@
+[submodule "vendor/gridcraft"]
+	path = vendor/gridcraft
+	url = https://github.com/storytold/gridcraft
+[submodule "vendor/wordcraft"]
+	path = vendor/wordcraft
+	url = https://github.com/storytold/wordcraft

@@ -1,0 +1,1234 @@
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var isAndroid = typeof window.Android !== 'undefined';
+  var content = $('content'), tabs = $('tabs');
+
+  function loading(on, text) {
+    $('loading').hidden = !on;
+    $('loadingText').textContent = text || 'Açılıyor…';
+  }
+  function showError(msg) {
+    loading(false);
+    tabs.hidden = true;
+    content.innerHTML = '<div class="error"><b>Dosya açılamadı</b><p>' + esc(msg) + '</p></div>';
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  /* ---------- Son açılanlar (ana ekranla paylaşılır) ---------- */
+  function addRecent(name, uri, kind) {
+    if (!uri) return;
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { }
+    list = list.filter(function (r) { return r.uri !== uri; });
+    list.unshift({ name: name, uri: uri, kind: kind, t: Date.now() });
+    localStorage.setItem('recent', JSON.stringify(list.slice(0, 25)));
+  }
+
+  /* ---------- Kütüphaneleri yalnızca gerektiğinde yükle ---------- */
+  var LIBS = {
+    xlsx: ['lib/xlsx.full.min.js'],
+    docx: ['lib/mammoth.browser.min.js'],
+    pptx: ['lib/jszip.min.js', 'pptx.js'],
+    legacy: ['lib/xlsx.full.min.js', 'legacy.js']
+  };
+  var loaded = {};
+  function loadScript(src) {
+    if (!loaded[src]) loaded[src] = new Promise(function (res, rej) {
+      var el = document.createElement('script');
+      el.src = src; el.onload = res;
+      el.onerror = function () { rej(new Error('Bileşen yüklenemedi: ' + src)); };
+      document.head.appendChild(el);
+    });
+    return loaded[src];
+  }
+  function need(kind) {
+    return LIBS[kind].reduce(function (p, src) { return p.then(function () { return loadScript(src); }); }, Promise.resolve());
+  }
+
+  /* ---------- Gece modu ---------- */
+  window.setNight = function (on) { document.documentElement.classList.toggle('night', !!on); };
+
+  /* ---------- Kaldığın yerden devam ---------- */
+  var POS = { key: null, ready: false, timer: 0 };
+  function posLoad() {
+    if (!POS.key) return null;
+    try { return JSON.parse(localStorage.getItem(POS.key) || 'null'); } catch (e) { return null; }
+  }
+  function posSave() {
+    if (!POS.key || !POS.ready) return;
+    var d = { x: window.scrollX, y: window.scrollY, t: Date.now() };
+    if (X.wb) d.sheet = X.sheet;
+    try {
+      localStorage.setItem(POS.key, JSON.stringify(d));
+      // eski kayıtları temizle (en fazla 60 dosya)
+      var keys = Object.keys(localStorage).filter(function (k) { return k.indexOf('pos:') === 0; });
+      if (keys.length > 60) {
+        keys.map(function (k) { var v = {}; try { v = JSON.parse(localStorage.getItem(k)); } catch (e) { } return [k, v && v.t || 0]; })
+          .sort(function (a, b) { return a[1] - b[1]; }).slice(0, keys.length - 60)
+          .forEach(function (k) { localStorage.removeItem(k[0]); });
+      }
+    } catch (e) { }
+  }
+  window.addEventListener('scroll', function () {
+    clearTimeout(POS.timer); POS.timer = setTimeout(posSave, 400);
+  }, { passive: true });
+  function posRestore() {
+    var d = posLoad();
+    if (d) {
+      if (X.wb && d.sheet && d.sheet < X.names.length) selectSheet(d.sheet);
+      var go = function () { window.scrollTo(d.x || 0, d.y || 0); };
+      go(); requestAnimationFrame(go); setTimeout(go, 120);
+    }
+    setTimeout(function () { POS.ready = true; }, 300);
+  }
+
+  /* ---------- Tür tanıma ---------- */
+  async function detect(name, u8) {
+    var ext = (name.split('.').pop() || '').toLowerCase();
+    var zip = u8[0] === 0x50 && u8[1] === 0x4B;
+    var cfb = u8[0] === 0xD0 && u8[1] === 0xCF && u8[2] === 0x11 && u8[3] === 0xE0;
+    if (zip) {
+      var head = new TextDecoder('latin1').decode(u8.subarray(0, Math.min(u8.length, 200000)));
+      if (/word\//.test(head) || ext === 'docx' || ext === 'docm' || ext === 'dotx') return 'docx';
+      if (/ppt\//.test(head) || /^(pptx|ppsx|pptm|potx)$/.test(ext)) return 'pptx';
+      if (/xl\//.test(head) || /^(xlsx|xlsm|xltx|xlsb|ods)$/.test(ext)) return 'xlsx';
+      if (/spreadsheet/.test(head)) return 'xlsx';
+      if (ext === 'odt') return 'odt';
+      return 'xlsx';
+    }
+    if (cfb) {
+      await need('legacy');
+      try {
+        var c = XLSX.CFB.read(u8, { type: 'array' });
+        if (XLSX.CFB.find(c, 'WordDocument')) return 'doc';
+        if (XLSX.CFB.find(c, 'PowerPoint Document')) return 'ppt';
+        if (XLSX.CFB.find(c, 'EncryptedPackage')) return 'encrypted';
+      } catch (e) { }
+      return 'xls';
+    }
+    if (ext === 'csv' || ext === 'tsv') return 'csv';
+    if (ext === 'xls' || ext === 'xml' && /<\?mso-application progid="Excel/.test(new TextDecoder().decode(u8.subarray(0, 400)))) return 'xls';
+    if (u8[0] === 0x7B && u8[1] === 0x5C && u8[2] === 0x72) return 'rtf';
+    if (u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46) return 'pdf';
+    return 'text';
+  }
+  function decodeText(u8) {
+    if (u8[0] === 0xFF && u8[1] === 0xFE) return new TextDecoder('utf-16le').decode(u8);
+    if (u8[0] === 0xFE && u8[1] === 0xFF) return new TextDecoder('utf-16be').decode(u8);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
+    catch (e) { return new TextDecoder('windows-1254').decode(u8); } // Türkçe ANSI
+  }
+
+  /* ---------- Açma ---------- */
+  async function openBuffer(name, buf, uri) {
+    var u8 = new Uint8Array(buf);
+    var type = await detect(name, u8);
+    POS.key = uri ? 'pos:' + uri : null;
+    POS.ready = false;
+    var kind = { docx: 'word', doc: 'word', rtf: 'word', odt: 'word', pptx: 'ppt', ppt: 'ppt', xlsx: 'excel', xls: 'excel', csv: 'excel' }[type] || 'text';
+    tabs.hidden = true;
+    content.innerHTML = '';
+    try {
+      if (type === 'docx' && !READ_MODE && await tryWord(u8)) { addRecent(name, uri, kind); loading(false); posRestore(); afterRender('pdf'); return; }
+      if (type === 'pdf' && await tryPdf(u8)) { addRecent(name, uri, 'pdf'); loading(false); if (!MODE.present) posRestore(); afterRender('pdf'); return; }
+      else if (type === 'docx') { await need('docx'); await showDocx(buf); }
+      else if (type === 'doc') { await need('legacy'); showDoc(u8); }
+      else if (type === 'pptx') { await need('pptx'); await showPptx(buf); }
+      else if (type === 'ppt') { await need('legacy'); showPpt(u8); }
+      else if ((type === 'xlsx' || type === 'xls' || type === 'csv') && await tryEngine(name, u8, type, uri)) { /* GridCraft motoru */ }
+      else if (type === 'xlsx' || type === 'xls') await need('xlsx'), showWorkbook(XLSX.read(u8, { type: 'array', cellStyles: true, cellDates: false, cellFormula: true }), name, uri);
+      else if (type === 'csv') {
+        await need('xlsx');
+        var csvText = decodeText(u8).replace(/^\uFEFF/, '');
+        var firstLine = csvText.split('\n')[0];
+        X.csvFS = firstLine.split(';').length > firstLine.split(',').length ? ';' : (firstLine.indexOf('\t') >= 0 ? '\t' : ',');
+        showWorkbook(XLSX.read(csvText, { type: 'string', raw: false, FS: X.csvFS }), name, uri);
+      }
+      else if (type === 'rtf') showPlain(rtfToText(decodeText(u8)));
+      else if (type === 'encrypted') throw new Error('Bu dosya parola ile korunuyor. Parolasız bir kopyasını açmayı deneyin.');
+      else if (type === 'pdf') throw new Error('Bu PDF açılamadı. Dosya bozuk olabilir.');
+      else if (type === 'odt') throw new Error('ODT (OpenDocument metin) biçimi desteklenmiyor.');
+      else showPlain(decodeText(u8));
+      addRecent(name, uri, kind);
+      loading(false);
+      if (!MODE.present) posRestore();
+      afterRender(type);
+    } catch (e) {
+      console.error(e);
+      showError(e && e.message ? e.message : String(e));
+    }
+  }
+
+  /* ---------- Word ---------- */
+  async function showDocx(buf) {
+    var res = await mammoth.convertToHtml({ arrayBuffer: buf }, {
+      includeDefaultStyleMap: true,
+      styleMap: ['p[style-name=\'Title\'] => h1.title:fresh', 'p[style-name=\'Subtitle\'] => h2.subtitle:fresh']
+    });
+    var html = res.value || '<p><i>Belge boş görünüyor.</i></p>';
+    content.innerHTML = '<article class="page">' + html + '</article>';
+  }
+  function showDoc(u8) {
+    var text = Legacy.readDoc(u8);
+    content.innerHTML = '<div class="note">Eski Word (.doc) biçimi: yalnızca metin gösteriliyor, biçimlendirme ve resimler gösterilmez.</div>' +
+      '<article class="page">' + text.split('\n').map(function (l) {
+        if (l.indexOf('\t') >= 0) return '<p style="white-space:pre-wrap">' + esc(l).replace(/\t/g, ' &nbsp;│&nbsp; ') + '</p>';
+        return l.trim() ? '<p>' + esc(l) + '</p>' : '';
+      }).join('') + '</article>';
+  }
+  function rtfToText(rtf) {
+    // Basit RTF temizleyici: kontrol kelimelerini atar, \'xx karakterlerini çözer
+    var out = rtf.replace(/\{\\\*[^{}]*\}/g, '')
+      .replace(/\{\\(fonttbl|colortbl|stylesheet|info)[\s\S]*?\}\s*\}/g, '')
+      .replace(/\\par[d]?\b ?/g, '\n').replace(/\\line\b ?/g, '\n').replace(/\\tab\b ?/g, '\t')
+      .replace(/\\'([0-9a-f]{2})/gi, function (m, h) { return new TextDecoder('windows-1254').decode(new Uint8Array([parseInt(h, 16)])); })
+      .replace(/\\u(-?\d+)\??/g, function (m, n) { n = +n; if (n < 0) n += 65536; return String.fromCharCode(n); })
+      .replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '');
+    return out.trim();
+  }
+
+  /* ---------- Metin ---------- */
+  function showPlain(text) {
+    content.innerHTML = '<article class="page"><pre class="plain"></pre></article>';
+    content.querySelector('pre').textContent = text;
+  }
+
+  /* ---------- PowerPoint ---------- */
+  async function showPptx(buf) {
+    var n = await PptxView.render(buf, content, function (i, total) {
+      $('loadingText').textContent = 'Slayt ' + i + ' / ' + total;
+    });
+    if (!n) content.innerHTML = '<div class="error">Sunuda slayt bulunamadı.</div>';
+  }
+  function showPpt(u8) {
+    var slides = Legacy.readPpt(u8);
+    var html = '<div class="note">Eski PowerPoint (.ppt) biçimi: yalnızca slayt metinleri gösteriliyor.</div><div class="deck">';
+    if (!slides.length) html += '<div class="textSlide">Metin bulunamadı.</div>';
+    slides.forEach(function (s, i) {
+      html += '<div class="slideNo">Slayt ' + (i + 1) + ' / ' + slides.length + '</div><div class="textSlide">' +
+        s.map(function (t, j) { return j === 0 ? '<span class="first">' + esc(t) + '</span>' : esc(t); }).join('\n') + '</div>';
+    });
+    content.innerHTML = html + '</div>';
+  }
+
+  /* ---------- Excel (görüntüleme + düzenleme) ---------- */
+  var X = { wb: null, names: [], sheet: 0, edit: false, dirty: false, name: '', uri: null, csvFS: ',' };
+
+  function fileFormat(name) {
+    var ext = (name.split('.').pop() || '').toLowerCase();
+    if (ext === 'xls') return { bt: 'biff8', ext: 'xls', mime: 'application/vnd.ms-excel' };
+    if (ext === 'csv' || ext === 'tsv') return { bt: 'csv', ext: ext, mime: 'text/csv' };
+    if (ext === 'ods') return { bt: 'ods', ext: 'ods', mime: 'application/vnd.oasis.opendocument.spreadsheet' };
+    return { bt: 'xlsx', ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+  }
+
+  function showWorkbook(wb, name, uri) {
+    X.book = null;
+    X.wb = wb; X.name = name || 'tablo.xlsx'; X.uri = uri; X.edit = false; X.dirty = false;
+    var names = wb.SheetNames.filter(function (n, i) {
+      var meta = wb.Workbook && wb.Workbook.Sheets && wb.Workbook.Sheets[i];
+      return !(meta && meta.Hidden);
+    });
+    if (!names.length) names = wb.SheetNames.slice();
+    X.names = names;
+    tabs.innerHTML = '';
+    names.forEach(function (n, i) {
+      var b = document.createElement('button');
+      b.textContent = n;
+      b.onclick = function () { selectSheet(i); };
+      tabs.appendChild(b);
+    });
+    tabs.hidden = names.length < 2;
+    selectSheet(0);
+    if (isAndroid) Android.setEditable(true);
+  }
+  function selectSheet(i) {
+    if (X.book) return engSelect(i);
+    X.sheet = i;
+    Array.prototype.forEach.call(tabs.children, function (b, j) { b.className = i === j ? 'on' : ''; });
+    renderSheet(X.wb.Sheets[X.names[i]]);
+    window.scrollTo(0, 0);
+  }
+  function currentSheet() { return X.wb.Sheets[X.names[X.sheet]]; }
+
+  function cellText(cell) {
+    if (!cell) return '';
+    var txt;
+    try { txt = cell.w != null ? cell.w : XLSX.utils.format_cell(cell); } catch (e) { txt = cell.v; }
+    if (cell.v == null && cell.f) txt = '=' + cell.f;
+    if (cell.t === 'e') txt = cell.w || '#HATA';
+    return txt == null ? '' : txt;
+  }
+  function cellClass(cell, txt) {
+    var cls = '';
+    if (cell && cell.t === 'n') cls = 'n';
+    if (typeof txt === 'string' && txt.indexOf('\n') >= 0) cls += ' wrap';
+    return cls;
+  }
+
+  var ROW_H = 26, BUF = 80, VIRTUAL_MIN = 300;
+
+  // Tek bir kaydırma dinleyicisi; o an gösterilen sayfanın güncelleyicisini çağırır
+  var vTick = false;
+  function onViewChange() {
+    if (vTick || !X.vUpdate) return;
+    vTick = true;
+    requestAnimationFrame(function () { vTick = false; if (X.vUpdate) X.vUpdate(); });
+  }
+  window.addEventListener('scroll', onViewChange, { passive: true });
+  window.addEventListener('resize', onViewChange);
+  if (window.visualViewport) {
+    visualViewport.addEventListener('scroll', onViewChange);
+    visualViewport.addEventListener('resize', onViewChange);
+  }
+
+  function renderSheet(ws) {
+    X.vUpdate = null;
+    if (!ws) return;
+    if (!ws['!ref']) {
+      if (!X.edit) { content.className = ''; content.innerHTML = '<div class="error" style="color:#4a5568">Bu sayfa boş. Veri girmek için üstteki Düzenle düğmesine basın.</div>'; return; }
+      ws['!ref'] = 'A1';
+    }
+    var range = XLSX.utils.decode_range(ws['!ref']);
+    // Gerçekte dolu son satır/sütunu bul (bazı dosyalarda !ref çok büyük olur)
+    var maxR = range.s.r, maxC = range.s.c;
+    Object.keys(ws).forEach(function (k) {
+      if (k.charAt(0) === '!') return;
+      var c = XLSX.utils.decode_cell(k);
+      if ((ws[k].v != null && ws[k].v !== '') || ws[k].f) { if (c.r > maxR) maxR = c.r; if (c.c > maxC) maxC = c.c; }
+    });
+    (ws['!merges'] || []).forEach(function (m) { if (m.e.r > maxR) maxR = m.e.r; if (m.e.c > maxC) maxC = m.e.c; });
+    range.e.r = Math.min(range.e.r, maxR); range.e.c = Math.min(range.e.c, maxC);
+    if (X.edit) { // düzenlerken yeni veri girilebilsin diye boş satır/sütun ekle
+      range.s.r = 0; range.s.c = 0;
+      range.e.r = Math.max(range.e.r + 20, 19); range.e.c = Math.max(range.e.c + 4, 7);
+    }
+
+    var cols = ws['!cols'] || [], rows = ws['!rows'] || [];
+    var colList = [], rowList = [];
+    for (var c = range.s.c; c <= range.e.c; c++) if (!(cols[c] && cols[c].hidden)) colList.push(c);
+    for (var r = range.s.r; r <= range.e.r; r++) if (!(rows[r] && rows[r].hidden)) rowList.push(r);
+    var rowIndex = {}; rowList.forEach(function (r, i) { rowIndex[r] = i; });
+    X.rowList = rowList; X.rowIndex = rowIndex;
+
+    var anchor = {}, coveredBy = {};
+    (ws['!merges'] || []).forEach(function (m) {
+      anchor[m.s.r + ':' + m.s.c] = m;
+      for (var r = m.s.r; r <= m.e.r; r++) for (var c = m.s.c; c <= m.e.c; c++) if (r !== m.s.r || c !== m.s.c) coveredBy[r + ':' + c] = m;
+    });
+
+    // Sabit sütun genişlikleri (kaydırırken tablo zıplamasın)
+    var sample = Math.min(rowList.length, 300);
+    var widths = colList.map(function (c) {
+      var w = cols[c] && (cols[c].wpx || (cols[c].wch ? cols[c].wch * 7 + 5 : 0));
+      if (!w) {
+        var len = 0;
+        for (var i = 0; i < sample; i++) {
+          var cell = ws[XLSX.utils.encode_cell({ r: rowList[i], c: c })];
+          if (cell) { var t = String(cellText(cell)); if (t.length > len) len = t.length; }
+        }
+        w = len * 7.5 + 14;
+      }
+      return Math.round(Math.min(Math.max(w, X.edit ? 80 : 48), 340));
+    });
+    var tableW = 46 + widths.reduce(function (a, b) { return a + b; }, 0);
+
+    var n = rowList.length, virtual = n > VIRTUAL_MIN;
+    content.className = X.edit ? 'editing' : '';
+    content.innerHTML = (X.edit ? '<div class="editNote">✎ Düzenleme modu: değiştirmek istediğiniz hücreye dokunun. Bitirince üstteki <b>Kaydet</b> düğmesine basın. Formül sonuçları dosya Excel\'de açılınca yeniden hesaplanır.</div>' : '') +
+      '<div class="sheetWrap"><table class="grid fixed" style="width:' + tableW + 'px"><colgroup><col style="width:46px">' +
+      widths.map(function (w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead></thead><tbody></tbody></table></div>';
+    var thead = content.querySelector('thead'), tbody = content.querySelector('tbody');
+    thead.innerHTML = '<tr><th class="corner rh"></th>' + colList.map(function (c) { return '<th>' + XLSX.utils.encode_col(c) + '</th>'; }).join('') + '</tr>';
+
+    function visibleSpan(list, from, to) { // list içinde [from,to] aralığına düşen öğe sayısı
+      var k = 0; for (var i = 0; i < list.length; i++) if (list[i] >= from && list[i] <= to) k++; return k;
+    }
+    function rowsHtml(a, b) {
+      var out = '';
+      for (var i = a; i < b; i++) {
+        var r = rowList[i];
+        out += '<tr><th class="rh">' + (r + 1) + '</th>';
+        for (var j = 0; j < colList.length; j++) {
+          var c = colList[j], key = r + ':' + c, m = anchor[key], attrs = '';
+          if (!m && coveredBy[key]) {
+            var cm = coveredBy[key];
+            // birleşik hücrenin başı pencerenin üstünde kaldıysa, pencerenin ilk satırında yeniden çiz
+            var firstCol = colList.filter(function (x) { return x >= cm.s.c; })[0];
+            if (i === a && r > cm.s.r && c === firstCol) { m = cm; } else continue;
+          }
+          var ref, cell;
+          if (m) {
+            ref = XLSX.utils.encode_cell({ r: m.s.r, c: m.s.c });
+            var rs = 0; for (var k = i; k < b && rowList[k] <= m.e.r; k++) rs++;
+            var cs = visibleSpan(colList, m.s.c, m.e.c);
+            if (rs > 1) attrs += ' rowspan="' + rs + '"';
+            if (cs > 1) attrs += ' colspan="' + cs + '"';
+          } else {
+            ref = XLSX.utils.encode_cell({ r: r, c: c });
+          }
+          cell = ws[ref];
+          var txt = cellText(cell), cls = cellClass(cell, txt);
+          if (cell && cell._edited) cls += ' edited';
+          if (X.hit === ref) cls += ' hit';
+          out += '<td data-a="' + ref + '"' + attrs + (cls ? ' class="' + cls.trim() + '"' : '') + '>' + esc(txt) + '</td>';
+        }
+        out += '</tr>';
+      }
+      return out;
+    }
+    function spacer(h) {
+      return h > 0 ? '<tr class="sp" style="height:' + h + 'px"><td colspan="' + (colList.length + 1) + '"></td></tr>' : '';
+    }
+
+    var win = { a: -1, b: -1 };
+    function update(force) {
+      var top = tbody.getBoundingClientRect().top + window.scrollY;
+      var vv = window.visualViewport;
+      var viewTop = vv ? vv.pageTop : window.scrollY, viewH = vv ? vv.height : window.innerHeight;
+      var first = Math.max(0, Math.floor((viewTop - top) / ROW_H)), last = Math.min(n, Math.ceil((viewTop + viewH - top) / ROW_H));
+      if (!force && win.a >= 0 && (first >= win.a + 10 || win.a === 0) && (last <= win.b - 10 || win.b === n)) return;
+      var a = Math.max(0, first - BUF), b = Math.min(n, Math.max(last, first) + BUF);
+      if (b <= a) b = Math.min(n, a + BUF);
+      tbody.innerHTML = spacer(a * ROW_H) + rowsHtml(a, b) + spacer((n - b) * ROW_H);
+      win.a = a; win.b = b;
+    }
+
+    if (virtual) {
+      X.vUpdate = function () { update(false); };
+      X.vRefresh = function () { update(true); };
+      update(true);
+    } else {
+      X.vRefresh = function () { tbody.innerHTML = rowsHtml(0, n); };
+      tbody.innerHTML = rowsHtml(0, n);
+    }
+    X.tbody = tbody;
+    X.renderAll = function () { X.vUpdate = null; tbody.innerHTML = rowsHtml(0, Math.min(n, 20000)); };
+
+    tbody.onclick = function (e) {
+      if (!X.edit) return;
+      var td = e.target.closest ? e.target.closest('td') : null;
+      if (!td || !td.dataset.a) return;
+      var old = content.querySelector('td.sel'); if (old) old.classList.remove('sel');
+      td.classList.add('sel');
+      var cell = ws[td.dataset.a], val = '';
+      if (cell) {
+        if (cell.f) val = '=' + cell.f;
+        else if (cell.t === 'n') val = String(cell.v).replace('.', ',');
+        else if (cell.t === 'b') val = cell.v ? 'DOĞRU' : 'YANLIŞ';
+        else val = cell.v == null ? '' : String(cell.w != null && cell.t !== 's' ? cell.w : cell.v);
+      }
+      if (isAndroid) Android.editCell(td.dataset.a, val);
+      else { var v = prompt('Hücre ' + td.dataset.a, val); if (v !== null) window.onCellEdited(td.dataset.a, v); }
+    };
+  }
+
+  /* ---------- Excel'de arama: tüm sayfalardaki tüm hücreler ---------- */
+  var SR = { q: '', list: [], i: 0 };
+  function goToCell(sheetIdx, ref) {
+    if (sheetIdx !== X.sheet) selectSheet(sheetIdx);
+    X.hit = ref;
+    var a = parseA1(ref), idx = a ? X.rowIndex[a.r] : null;
+    if (idx == null) return;
+    var top = X.tbody.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(window.scrollX, Math.max(0, top + idx * ROW_H - 150));
+    X.vRefresh();
+    var td = content.querySelector('td[data-a="' + ref + '"]');
+    if (td) td.scrollIntoView({ block: 'center', inline: 'center' });
+  }
+  window.appSearch = function (q, dir) {
+    if (MODE.type === 'pdf') return pdfSearch(q, dir);
+    if (X.book) return engSearch(q, dir);
+    if (!X.wb) return null; // Excel dışı belgelerde WebView'in kendi araması kullanılır
+    var prev = content.querySelector('td.hit'); if (prev) prev.classList.remove('hit');
+    X.hit = null;
+    if (!q) { SR.q = ''; SR.list = []; return ''; }
+    var lq = q.toLocaleLowerCase('tr-TR');
+    if (q !== SR.q) {
+      SR.q = q; SR.list = []; SR.i = 0;
+      X.names.forEach(function (nm, si) {
+        var ws = X.wb.Sheets[nm], hits = [];
+        Object.keys(ws).forEach(function (k) {
+          if (k.charAt(0) === '!') return;
+          var t = String(cellText(ws[k]));
+          if (t && t.toLocaleLowerCase('tr-TR').indexOf(lq) >= 0) { var d = XLSX.utils.decode_cell(k); hits.push([d.r, d.c, k]); }
+        });
+        hits.sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; });
+        hits.forEach(function (h) { SR.list.push([si, h[2]]); });
+      });
+      // geçerli sayfadan başla
+      var startAt = 0;
+      for (var i = 0; i < SR.list.length; i++) if (SR.list[i][0] >= X.sheet) { startAt = i; break; }
+      SR.i = startAt;
+    } else if (SR.list.length) {
+      SR.i = (SR.i + (dir || 0) + SR.list.length) % SR.list.length;
+    }
+    if (!SR.list.length) return '0';
+    var h = SR.list[SR.i];
+    goToCell(h[0], h[1]);
+    return (SR.i + 1) + '/' + SR.list.length;
+  };
+
+  // "12,5" / "1.234,56" / "12.5" / "-3" -> sayı; değilse null
+  function parseNumber(s) {
+    var t = s.trim();
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return Number(t.replace(/\./g, '').replace(',', '.'));
+    if (/^-?\d+,\d+$/.test(t)) return Number(t.replace(',', '.'));
+    if (/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return Number(t);
+    return null;
+  }
+
+  function setCell(ws, ref, val) {
+    var old = ws[ref];
+    if (val === '') { delete ws[ref]; return null; }
+    var cell;
+    if (val.charAt(0) === '=' && val.length > 1) {
+      cell = { t: 'n', f: val.substring(1) };
+    } else {
+      var n = parseNumber(val);
+      if (n !== null && isFinite(n)) {
+        cell = { t: 'n', v: n };
+        if (old && old.z) cell.z = old.z;
+        try { cell.w = XLSX.SSF.format(cell.z || 'General', n); } catch (e) { cell.w = String(n); }
+      } else {
+        cell = { t: 's', v: val, w: val };
+      }
+    }
+    if (old && old.s) cell.s = old.s;
+    cell._edited = true;
+    ws[ref] = cell;
+    // Sayfa aralığını gerekirse genişlet
+    var a = XLSX.utils.decode_cell(ref);
+    var r = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : { s: { r: a.r, c: a.c }, e: { r: a.r, c: a.c } };
+    r.s.r = Math.min(r.s.r, a.r); r.s.c = Math.min(r.s.c, a.c);
+    r.e.r = Math.max(r.e.r, a.r); r.e.c = Math.max(r.e.c, a.c);
+    ws['!ref'] = XLSX.utils.encode_range(r);
+    return cell;
+  }
+
+  window.setEditMode = function (on) {
+    if (!X.wb) return;
+    X.edit = !!on;
+    var y = window.scrollY, x = window.scrollX;
+    if (X.book) renderEngineSheet(); else renderSheet(currentSheet());
+    window.scrollTo(x, y);
+  };
+
+  window.onCellEdited = function (ref, val) {
+    if (X.book) return engEdited(ref, val);
+    var ws = currentSheet();
+    var cell = setCell(ws, ref, String(val));
+    var td = content.querySelector('td[data-a="' + ref + '"]');
+    if (td) {
+      var txt = cellText(cell);
+      td.textContent = txt;
+      td.className = (cellClass(cell, txt) + ' edited sel').trim();
+    }
+    X.dirty = true;
+    if (isAndroid) Android.setDirty(true);
+  };
+
+  function utf8ToB64(str) {
+    var bytes = new TextEncoder().encode(str), bin = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  window.saveWorkbook = function () {
+    if (!X.wb) return;
+    if (X.book) return engSave();
+    try {
+      var fmt = fileFormat(X.name), b64;
+      if (fmt.bt === 'csv') {
+        var csv = XLSX.utils.sheet_to_csv(currentSheet(), { FS: X.csvFS });
+        b64 = utf8ToB64('﻿' + csv);
+      } else {
+        b64 = XLSX.write(X.wb, { bookType: fmt.bt, type: 'base64', cellStyles: true, compression: true });
+      }
+      var base = X.name.replace(/\.[^.]+$/, '').replace(/ \(düzenlendi\)$/, '');
+      var suggested = base + ' (düzenlendi).' + fmt.ext;
+      if (isAndroid) Android.saveFile(b64, suggested, fmt.mime);
+      else {
+        window.__lastSave = { b64: b64, name: suggested };
+        window.onSaved();
+      }
+    } catch (e) {
+      alert('Kaydedilemedi: ' + (e.message || e));
+    }
+  };
+
+  window.onSaved = function (newUri, newName) {
+    X.dirty = false;
+    if (newName) { X.name = newName; X.uri = newUri; addRecent(newName, newUri, 'excel'); }
+    if (X.book) {
+      X.edited = {};
+      Array.prototype.forEach.call(content.querySelectorAll('td.edited'), function (td) { td.classList.remove('edited'); });
+      return;
+    }
+    Object.keys(X.wb.Sheets).forEach(function (n) {
+      var ws = X.wb.Sheets[n];
+      Object.keys(ws).forEach(function (k) { if (k.charAt(0) !== '!' && ws[k]) delete ws[k]._edited; });
+    });
+    Array.prototype.forEach.call(content.querySelectorAll('td.edited'), function (td) { td.classList.remove('edited'); });
+  };
+
+  /* ======================================================================
+     Faz 2: GridCraft motoru (WebAssembly). Biçimli görünüm, formül hesaplama,
+     grafikler, biçimleri koruyarak kaydetme. Motor yüklenemezse SheetJS'e dönülür.
+     ====================================================================== */
+  var ENG = { mod: null, failed: false };
+  function engineModule() {
+    if (ENG.mod) return ENG.mod;
+    ENG.mod = import('./grid/reader_grid.js').then(function (m) {
+      return m.default({ module_or_path: 'grid/reader_grid_bg.wasm' }).then(function () { return m; });
+    });
+    return ENG.mod;
+  }
+  // Motor sayıları İngilizce ayraçlarla biçimler; Türkçeye çevir (1,234.5 -> 1.234,5)
+  function trNum(t) {
+    if (!/^[^\d]{0,4}-?\d[\d,]*(\.\d+)?[^\d]{0,4}$/.test(t)) return t;
+    return t.replace(/[,.]/g, function (ch) { return ch === ',' ? '.' : ','; });
+  }
+  function colName(c) { var s = ''; c++; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
+  function a1(r, c) { return colName(c) + (r + 1); }
+  function parseA1(ref) {
+    var m = /^([A-Z]+)(\d+)$/.exec(ref); if (!m) return null;
+    var c = 0; for (var i = 0; i < m[1].length; i++) c = c * 26 + (m[1].charCodeAt(i) - 64);
+    return { r: +m[2] - 1, c: c - 1 };
+  }
+
+  // Motorla açmayı dener; olmazsa false döner (SheetJS yolu devam eder).
+  async function tryEngine(name, u8, type, uri) {
+    if (ENG.failed || typeof WebAssembly === 'undefined') return false;
+    var m;
+    try {
+      $('loadingText').textContent = 'Hesap tablosu motoru yükleniyor…';
+      m = await engineModule();
+    } catch (e) { console.warn('motor yüklenemedi', e); ENG.failed = true; return false; }
+    var bytes = u8, fname = name;
+    if (type === 'csv') { // Türkçe ANSI/UTF-16 metinleri UTF-8'e çevir
+      bytes = new TextEncoder().encode(decodeText(u8).replace(/^﻿/, ''));
+      if (!/\.(csv|tsv)$/i.test(fname)) fname += '.csv';
+    }
+    var book;
+    try { book = new m.Book(fname, bytes); }
+    catch (e) { console.warn('motor açamadı', e); return false; }
+    showBook(book, name, uri);
+    return true;
+  }
+
+  function showBook(book, name, uri) {
+    X.book = book; X.wb = { engine: true };
+    X.name = name || 'tablo.xlsx'; X.uri = uri; X.edit = false; X.dirty = false;
+    X.info = JSON.parse(book.info());
+    X.sheetIdx = []; X.names = [];
+    X.info.forEach(function (s) { if (!s.hidden) { X.sheetIdx.push(s.i); X.names.push(s.name); } });
+    if (!X.names.length) X.info.forEach(function (s) { X.sheetIdx.push(s.i); X.names.push(s.name); });
+    X.css = {}; X.edited = {};
+    tabs.innerHTML = '';
+    X.names.forEach(function (n, i) {
+      var b = document.createElement('button');
+      b.textContent = n;
+      b.onclick = function () { selectSheet(i); };
+      tabs.appendChild(b);
+    });
+    tabs.hidden = X.names.length < 2;
+    selectSheet(0);
+    if (isAndroid) Android.setEditable(true);
+  }
+
+  // Satır verisi önbelleği (256'lık parçalar)
+  var CH = 256;
+  function engCache() { return X.cache || (X.cache = {}); }
+  function engRow(si, r, c0, c1) {
+    var k = Math.floor(r / CH), cache = engCache(), chunk = cache[k];
+    if (!chunk) {
+      chunk = cache[k] = {};
+      var data = JSON.parse(X.book.rows(si, k * CH, k * CH + CH - 1, c0, c1)), need = [];
+      data.forEach(function (row) {
+        var m = {};
+        row[1].forEach(function (cell) { if (cell[3]) cell[1] = trNum(cell[1]); m[cell[0]] = cell; if (cell[2] && X.css[cell[2]] == null) need.push(cell[2]); });
+        chunk[row[0]] = m;
+      });
+      if (need.length) {
+        var uniq = need.filter(function (v, i) { return need.indexOf(v) === i; });
+        var got = JSON.parse(X.book.styles(new Uint32Array(uniq)));
+        uniq.forEach(function (id) { X.css[id] = got[id] || ''; });
+      }
+    }
+    return chunk[r] || null;
+  }
+
+  function engSelect(i) {
+    X.sheet = i;
+    Array.prototype.forEach.call(tabs.children, function (b, j) { b.className = i === j ? 'on' : ''; });
+    X.cache = {};
+    renderEngineSheet();
+    window.scrollTo(0, 0);
+  }
+
+  function renderEngineSheet() {
+    X.vUpdate = null;
+    var si = X.sheetIdx[X.sheet], s = X.info[si];
+    var drawings = (s.charts || s.images) ? JSON.parse(X.book.drawings(si)) : [];
+    if (s.empty && !drawings.length && !X.edit) {
+      content.className = '';
+      content.innerHTML = '<div class="error" style="color:#4a5568">Bu sayfa boş. Veri girmek için üstteki Düzenle düğmesine basın.</div>';
+      return;
+    }
+    var r0 = s.empty ? 0 : s.r0, c0 = s.empty ? 0 : s.c0, r1 = s.empty ? 0 : s.r1, c1 = s.empty ? 0 : s.c1;
+    drawings.forEach(function (d) { // grafikler veri alanının dışında olabilir: görünür alanı genişlet
+      r1 = Math.max(r1, d.row + Math.ceil((d.dy + d.h) / 20) + 1);
+      c1 = Math.max(c1, d.col + Math.ceil((d.dx + d.w) / 64));
+      r0 = Math.min(r0, d.row); c0 = Math.min(c0, d.col);
+    });
+    if (X.edit) { r0 = 0; c0 = 0; r1 = Math.max(r1 + 20, 19); c1 = Math.max(c1 + 4, 7); }
+    var hidden = {};
+    (s.hiddenRows || []).forEach(function (h) { for (var r = h[0]; r <= h[1] && r - h[0] < 2e6; r++) hidden[r] = 1; });
+    var colList = [], rowList = [], widths = [];
+    for (var c = c0; c <= c1; c++) {
+      var w = s.widths[c];
+      if (w === 0) continue;
+      colList.push(c);
+      widths.push(Math.round(Math.min(Math.max(w || 64, X.edit ? 60 : 24), 600)));
+    }
+    for (var r = r0; r <= r1; r++) if (!hidden[r]) rowList.push(r);
+    var rowIndex = {}; rowList.forEach(function (r, i) { rowIndex[r] = i; });
+    X.rowList = rowList; X.rowIndex = rowIndex;
+    // Dosyadaki genişlik metni kesiyorsa, ilk satırlara bakarak genişlet (en fazla 340px)
+    var mergedStart = {};
+    (s.merges || []).forEach(function (m) { if (m[3] > m[1]) mergedStart[m[0] + ':' + m[1]] = 1; });
+    var longest = {}, sampleN = Math.min(rowList.length, 300);
+    for (var si2 = 0; si2 < sampleN; si2++) {
+      var rr0 = rowList[si2], rowData = engRow(X.sheetIdx[X.sheet], rr0, colList[0], colList[colList.length - 1]);
+      if (!rowData) continue;
+      for (var cc0 in rowData) {
+        if (mergedStart[rr0 + ':' + cc0]) continue;
+        var tl = String(rowData[cc0][1]).split(String.fromCharCode(10))[0].length;
+        if (tl > (longest[cc0] || 0)) longest[cc0] = tl;
+      }
+    }
+    widths = widths.map(function (w, j) {
+      var need = Math.min(Math.round((longest[colList[j]] || 0) * 7.2 + 14), 340);
+      return Math.max(w, need);
+    });
+
+    var anchor = {}, coveredBy = {};
+    (s.merges || []).forEach(function (m) {
+      var mm = { s: { r: m[0], c: m[1] }, e: { r: m[2], c: m[3] } };
+      anchor[m[0] + ':' + m[1]] = mm;
+      for (var r = m[0]; r <= m[2] && r - m[0] < 5000; r++) for (var c = m[1]; c <= m[3] && c - m[1] < 500; c++) if (r !== m[0] || c !== m[1]) coveredBy[r + ':' + c] = mm;
+    });
+    var cA = colList[0], cB = colList[colList.length - 1];
+
+    var tableW = 46 + widths.reduce(function (a, b) { return a + b; }, 0);
+    var n = rowList.length, virtual = n > VIRTUAL_MIN;
+    content.className = X.edit ? 'editing' : '';
+    content.innerHTML = (X.edit ? '<div class="editNote">✎ Düzenleme modu: hücreye dokunun. Formüller (ör. <b>=SUM(B2:B9)</b>) hemen hesaplanır. Bitirince üstteki <b>Kaydet</b> düğmesine basın; renkler ve biçimler korunur.</div>' : '') +
+      '<div class="sheetWrap"><table class="grid fixed eng" style="width:' + tableW + 'px"><colgroup><col style="width:46px">' +
+      widths.map(function (w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead></thead><tbody></tbody></table></div>';
+    var wrap = content.querySelector('.sheetWrap'), thead = content.querySelector('thead'), tbody = content.querySelector('tbody');
+    thead.innerHTML = '<tr><th class="corner rh"></th>' + colList.map(function (c) { return '<th>' + colName(c) + '</th>'; }).join('') + '</tr>';
+    var edited = X.edited[si] || {};
+
+    function visibleSpan(list, from, to) { var k = 0; for (var i = 0; i < list.length; i++) if (list[i] >= from && list[i] <= to) k++; return k; }
+    function rowsHtml(a, b) {
+      var out = '';
+      for (var i = a; i < b; i++) {
+        var r = rowList[i], data = engRow(si, r, cA, cB);
+        out += '<tr><th class="rh">' + (r + 1) + '</th>';
+        for (var j = 0; j < colList.length; j++) {
+          var c = colList[j], key = r + ':' + c, m = anchor[key], attrs = '', rr = r, cc = c;
+          if (!m && coveredBy[key]) {
+            var cm = coveredBy[key];
+            var firstCol = colList.filter(function (x) { return x >= cm.s.c; })[0];
+            if (i === a && r > cm.s.r && c === firstCol) { m = cm; } else continue;
+          }
+          if (m) {
+            rr = m.s.r; cc = m.s.c;
+            var rs = 0; for (var k = i; k < b && rowList[k] <= m.e.r; k++) rs++;
+            var cs = visibleSpan(colList, m.s.c, m.e.c);
+            if (rs > 1) attrs += ' rowspan="' + rs + '"';
+            if (cs > 1) attrs += ' colspan="' + cs + '"';
+          }
+          var d = (rr === r ? data : engRow(si, rr, cA, cB));
+          var cell = d && d[cc], txt = cell ? cell[1] : '', css = cell && cell[2] ? X.css[cell[2]] : '';
+          var ref = a1(rr, cc), cls = '';
+          if (cell && cell[3]) cls = 'n';
+          if (txt.indexOf('\n') >= 0) cls += ' wrap';
+          if (edited[ref]) cls += ' edited';
+          if (X.hit === ref) cls += ' hit';
+          out += '<td data-a="' + ref + '"' + attrs + (cls ? ' class="' + cls.trim() + '"' : '') + (css ? ' style="' + css + '"' : '') + '>' + esc(txt) + '</td>';
+        }
+        out += '</tr>';
+      }
+      return out;
+    }
+    function spacer(h) { return h > 0 ? '<tr class="sp" style="height:' + h + 'px"><td colspan="' + (colList.length + 1) + '"></td></tr>' : ''; }
+    var win = { a: -1, b: -1 };
+    function update(force) {
+      var top = tbody.getBoundingClientRect().top + window.scrollY;
+      var vv = window.visualViewport;
+      var viewTop = vv ? vv.pageTop : window.scrollY, viewH = vv ? vv.height : window.innerHeight;
+      var first = Math.max(0, Math.floor((viewTop - top) / ROW_H)), last = Math.min(n, Math.ceil((viewTop + viewH - top) / ROW_H));
+      if (!force && win.a >= 0 && (first >= win.a + 10 || win.a === 0) && (last <= win.b - 10 || win.b === n)) return;
+      var a = Math.max(0, first - BUF), b = Math.min(n, Math.max(last, first) + BUF);
+      if (b <= a) b = Math.min(n, a + BUF);
+      tbody.innerHTML = spacer(a * ROW_H) + rowsHtml(a, b) + spacer((n - b) * ROW_H);
+      win.a = a; win.b = b;
+    }
+    if (virtual) {
+      X.vUpdate = function () { update(false); };
+      X.vRefresh = function () { update(true); };
+      update(true);
+    } else {
+      X.vRefresh = function () { tbody.innerHTML = rowsHtml(0, n); };
+      tbody.innerHTML = rowsHtml(0, n);
+    }
+    X.tbody = tbody;
+    X.renderAll = function () { X.vUpdate = null; tbody.innerHTML = rowsHtml(0, Math.min(n, 20000)); };
+
+    // Grafikler ve resimler: hücre konumuna göre ızgaranın üstüne yerleşir
+    if (drawings.length) {
+      var colX = {}, x = 46; colList.forEach(function (c, j) { colX[c] = x; x += widths[j]; });
+      var headH = thead.getBoundingClientRect().height || 24;
+      var layer = document.createElement('div');
+      layer.className = 'drawLayer';
+      drawings.forEach(function (d) {
+        var left = (colX[d.col] != null ? colX[d.col] : 46) + d.dx;
+        var ri = rowIndex[d.row]; if (ri == null) { ri = 0; for (var k = 0; k < rowList.length && rowList[k] < d.row; k++) ri = k + 1; }
+        var top = headH + ri * ROW_H + d.dy;
+        var box = document.createElement('div');
+        box.className = 'drawing';
+        box.style.cssText = 'left:' + left + 'px;top:' + top + 'px;width:' + d.w + 'px;height:' + d.h + 'px';
+        if (d.svg) box.innerHTML = d.svg;
+        else if (d.img) { var im = new Image(); im.src = d.img; im.alt = ''; box.appendChild(im); }
+        layer.appendChild(box);
+      });
+      wrap.appendChild(layer);
+    }
+
+    tbody.onclick = function (e) {
+      if (!X.edit) return;
+      var td = e.target.closest ? e.target.closest('td') : null;
+      if (!td || !td.dataset.a) return;
+      var old = content.querySelector('td.sel'); if (old) old.classList.remove('sel');
+      td.classList.add('sel');
+      var p = parseA1(td.dataset.a), val = p ? X.book.edit_text(si, p.r, p.c) : '';
+      if (/^-?\d+\.\d+$/.test(val)) val = val.replace('.', ','); // Türkçe ondalık
+      if (isAndroid) Android.editCell(td.dataset.a, val);
+      else { var v = prompt('Hücre ' + td.dataset.a, val); if (v !== null) window.onCellEdited(td.dataset.a, v); }
+    };
+  }
+
+  function engEdited(ref, val) {
+    var si = X.sheetIdx[X.sheet], p = parseA1(ref);
+    if (!p) return;
+    var input = String(val);
+    if (input.charAt(0) !== '=') {
+      var num = parseNumber(input);
+      if (num !== null && isFinite(num)) input = String(num);
+      else if (/^doğru$/i.test(input.trim())) input = 'TRUE';
+      else if (/^yanlış$/i.test(input.trim())) input = 'FALSE';
+    }
+    try { X.book.set_cell(si, p.r, p.c, input); }
+    catch (e) { alert('Hücreye yazılamadı: ' + (e.message || e)); return; }
+    (X.edited[si] || (X.edited[si] = {}))[ref] = 1;
+    X.cache = {};
+    var info = JSON.parse(X.book.info()); X.info = info; // dolu alan büyümüş olabilir
+    var y = window.scrollY, x = window.scrollX;
+    renderEngineSheet();
+    window.scrollTo(x, y);
+    if (X.vRefresh) X.vRefresh();
+    var td = content.querySelector('td[data-a="' + ref + '"]'); if (td) td.classList.add('sel');
+    X.dirty = true;
+    if (isAndroid) Android.setDirty(true);
+  }
+
+  function engSave() {
+    var ext = (X.name.split('.').pop() || '').toLowerCase();
+    var outExt = /^(xlsx|xlsm|csv|tsv)$/.test(ext) ? ext : 'xlsx';
+    var base = X.name.replace(/\.[^.]+$/, '').replace(/ \(düzenlendi\)$/, '');
+    var suggested = base + ' (düzenlendi).' + outExt;
+    var mime = outExt === 'csv' || outExt === 'tsv' ? 'text/csv'
+      : outExt === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12'
+      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    try {
+      var bytes = X.book.save(suggested), bin = '';
+      for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      var b64 = btoa(bin);
+      if (isAndroid) Android.saveFile(b64, suggested, mime);
+      else { window.__lastSave = { b64: b64, name: suggested }; window.onSaved(); }
+    } catch (e) { alert('Kaydedilemedi: ' + (e.message || e)); }
+  }
+
+  var ESR = { q: '', list: [], i: 0 };
+  function engSearch(q, dir) {
+    var prev = content.querySelector('td.hit'); if (prev) prev.classList.remove('hit');
+    X.hit = null;
+    if (!q) { ESR.q = ''; ESR.list = []; return ''; }
+    if (q !== ESR.q) {
+      ESR.q = q; ESR.i = 0;
+      ESR.list = JSON.parse(X.book.find(q)).map(function (h) { return [X.sheetIdx.indexOf(h[0]), a1(h[1], h[2])]; })
+        .filter(function (h) { return h[0] >= 0; });
+      for (var i = 0; i < ESR.list.length; i++) if (ESR.list[i][0] >= X.sheet) { ESR.i = i; break; }
+    } else if (ESR.list.length) {
+      ESR.i = (ESR.i + (dir || 0) + ESR.list.length) % ESR.list.length;
+    }
+    if (!ESR.list.length) return '0';
+    var h = ESR.list[ESR.i];
+    goToCell(h[0], h[1]);
+    return (ESR.i + 1) + '/' + ESR.list.length + (ESR.list.length >= 5000 ? '+' : '');
+  }
+
+  /* ======================================================================
+     Faz 1: PDF, sayfa sayacı, içindekiler, yazdırma, sunum modu
+     ====================================================================== */
+  var MODE = { present: /present=1/.test(location.search), type: null };
+  var vv = window.visualViewport;
+  function viewTop() { return vv ? vv.pageTop : window.scrollY; }
+  function viewH() { return vv ? vv.height : window.innerHeight; }
+  function docTop(el) { return el.getBoundingClientRect().top + window.scrollY; }
+
+  /* ---------- PDF (Android'in yerleşik çizicisiyle, sayfa sayfa resim) ---------- */
+  var P = { info: null, pages: [], texts: null, loadingTexts: false, W: 1760 };
+  var READ_MODE = /read=1/.test(location.search);
+  var WENG = { mod: null, failed: false };
+  async function tryWord(u8) {
+    if (WENG.failed || typeof WebAssembly === 'undefined') return false;
+    var m;
+    try {
+      $('loadingText').textContent = 'Sayfa düzeni motoru yükleniyor…';
+      if (!WENG.mod) WENG.mod = import('./word/reader_word.js').then(function (mm) {
+        return mm.default({ module_or_path: 'word/reader_word_bg.wasm' }).then(function () { return mm; });
+      });
+      m = await WENG.mod;
+    } catch (e) { console.warn('Word motoru yüklenemedi', e); WENG.failed = true; return false; }
+    $('loadingText').textContent = 'Sayfalar düzenleniyor…';
+    await new Promise(function (r) { setTimeout(r, 30); }); // yazının ekrana çıkması için
+    var wd;
+    try { wd = new m.WordDoc(u8); } catch (e) { console.warn('WordCraft açamadı', e); return false; }
+    if (!wd.pages()) return false;
+    var sizes = JSON.parse(wd.sizes());
+    P.word = wd;
+    showPdf({ pages: sizes.length, sizes: sizes, text: true });
+    return true;
+  }
+  // Web sürümü (iPhone): Android'in PDF çizicisi yok; hayro (WebAssembly) ile tarayıcıda çiz
+  var PENG = { mod: null, failed: false };
+  async function tryPdf(u8) {
+    if (PENG.failed || typeof WebAssembly === 'undefined') return false;
+    var m;
+    try {
+      $('loadingText').textContent = 'PDF motoru yükleniyor…';
+      if (!PENG.mod) PENG.mod = import('./pdf/reader_pdf.js').then(function (mm) {
+        return mm.default({ module_or_path: 'pdf/reader_pdf_bg.wasm' }).then(function () { return mm; });
+      });
+      m = await PENG.mod;
+    } catch (e) { console.warn('PDF motoru yüklenemedi', e); PENG.failed = true; return false; }
+    var d;
+    try { d = new m.PdfDoc(u8); } catch (e) { throw new Error(e && e.message ? e.message : 'Bu PDF açılamadı.'); }
+    if (!d.pages()) return false;
+    var sizes = JSON.parse(d.sizes());
+    P.word = { render: function (i, w, q) { return d.render(i, w, q); }, page_text: function (i) { return d.page_text(i); }, outline: function () { return '[]'; } };
+    showPdf({ pages: sizes.length, sizes: sizes, text: true });
+    return true;
+  }
+  function showPdf(info) {
+    P.info = info; P.texts = null;
+    var html = '<div class="pdfDoc">';
+    for (var i = 0; i < info.pages; i++) {
+      var s = info.sizes[i] || [612, 792];
+      html += '<div class="pdfPage" data-i="' + i + '" style="aspect-ratio:' + s[0] + ' / ' + s[1] + '"><img alt="" decoding="async"><span class="pno">' + (i + 1) + '</span></div>';
+    }
+    content.innerHTML = html + '</div>';
+    P.pages = Array.prototype.slice.call(content.querySelectorAll('.pdfPage'));
+    var docW = content.querySelector('.pdfDoc').clientWidth || 880;
+    P.W = Math.min(3000, Math.round(docW * 2));
+    var near = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        var img = e.target.firstChild;
+        if (e.isIntersecting) { e.target._near = true; if (!img.getAttribute('src')) loadPage(e.target, P.W); }
+        else e.target._near = false;
+      });
+    }, { rootMargin: '1500px 0px' });
+    var far = new IntersectionObserver(function (entries) { // uzaktaki sayfaların belleğini bırak
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) {
+          var s0 = e.target.firstChild.getAttribute('src');
+          if (s0 && s0.indexOf('blob:') === 0) URL.revokeObjectURL(s0);
+          e.target.firstChild.removeAttribute('src'); e.target._w = 0;
+        }
+      });
+    }, { rootMargin: '7000px 0px' });
+    P.pages.forEach(function (p) { near.observe(p); far.observe(p); });
+    // yakınlaştırınca ekrandaki sayfaları daha keskin yeniden çiz
+    var t = 0;
+    if (vv) vv.addEventListener('resize', function () {
+      clearTimeout(t);
+      t = setTimeout(function () {
+        var need = Math.min(3600, Math.round(docW * (window.devicePixelRatio || 2) * vv.scale * 1.1));
+        P.pages.forEach(function (p) {
+          if (p._near && need > (p._w || P.W) * 1.25) loadPage(p, need);
+        });
+      }, 350);
+    });
+  }
+  function pdfSrc(page, w) { page._w = w; return '/pdf/page/' + page.dataset.i + '?w=' + w; }
+  // Sayfa resmini yükle: PDF'te yerel sunucudan, Word'de WordCraft ile (sırayla, arayüzü kilitlemeden)
+  var WQ = { list: [], busy: false };
+  function loadPage(page, w) {
+    if (!P.word) { page.firstChild.src = pdfSrc(page, w); return; }
+    page._w = w;
+    if (page._queued) return;
+    page._queued = true;
+    WQ.list.push(page);
+    if (!WQ.busy) wordNext();
+  }
+  function wordNext() {
+    var page = WQ.list.shift();
+    if (!page) { WQ.busy = false; return; }
+    WQ.busy = true;
+    setTimeout(function () {
+      page._queued = false;
+      if (page._near !== false || page._print) {
+        try {
+          var jpg = P.word.render(+page.dataset.i, page._w, 82);
+          var url = URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' }));
+          var img = page.firstChild, old = img.getAttribute('src');
+          img.src = url;
+          if (old && old.indexOf('blob:') === 0) URL.revokeObjectURL(old);
+        } catch (e) { console.warn('sayfa çizilemedi', e); }
+      }
+      wordNext();
+    }, 0);
+  }
+
+  function loadPdfTexts(done) {
+    if (P.texts) return done();
+    if (P.word) {
+      P.texts = [];
+      for (var wi = 0; wi < P.info.pages; wi++) P.texts.push(P.word.page_text(wi).toLocaleLowerCase('tr-TR'));
+      return done();
+    }
+    if (P.loadingTexts) return;
+    P.loadingTexts = true;
+    var texts = new Array(P.info.pages), i = 0;
+    (function next() {
+      if (i >= P.info.pages) { P.texts = texts; P.loadingTexts = false; return done(); }
+      fetch('/pdf/text/' + i).then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; })
+        .then(function (t) { texts[i++] = (t || '').toLocaleLowerCase('tr-TR'); next(); });
+    })();
+  }
+  var PS = { q: '', hits: [], i: 0 };
+  function pdfSearch(q, dir) {
+    content.querySelectorAll('.pdfPage.hitPage').forEach(function (p) { p.classList.remove('hitPage'); });
+    if (!q) { PS.q = ''; return ''; }
+    if (!P.info.text) return 'metin yok';
+    if (!P.texts && P.word) loadPdfTexts(function () { });
+    if (!P.texts) {
+      loadPdfTexts(function () { if (isAndroid) Android.setSearchCount(pdfSearch(PS.pending || q, 0)); });
+      PS.pending = q;
+      return 'aranıyor…';
+    }
+    var lq = q.toLocaleLowerCase('tr-TR');
+    if (q !== PS.q) {
+      PS.q = q; PS.hits = []; PS.i = 0;
+      P.texts.forEach(function (t, pi) {
+        var from = 0, k;
+        while ((k = t.indexOf(lq, from)) >= 0) { PS.hits.push(pi); from = k + lq.length; }
+      });
+    } else if (PS.hits.length) {
+      PS.i = (PS.i + (dir || 0) + PS.hits.length) % PS.hits.length;
+    }
+    if (!PS.hits.length) return '0';
+    var page = P.pages[PS.hits[PS.i]];
+    page.classList.add('hitPage');
+    page.scrollIntoView({ block: 'start' });
+    return (PS.i + 1) + '/' + PS.hits.length + ' · s.' + (PS.hits[PS.i] + 1);
+  }
+
+  /* ---------- Sayfa sayacı (alt çubuk) ---------- */
+  var lastCounter = '';
+  function indexAtView(els) {
+    var mid = viewTop() + viewH() * 0.35, lo = 0, hi = els.length - 1, ans = 0;
+    while (lo <= hi) { // sayfalar alt alta sıralı: ikili arama
+      var m = (lo + hi) >> 1;
+      if (docTop(els[m]) <= mid) { ans = m; lo = m + 1; } else hi = m - 1;
+    }
+    return ans;
+  }
+  function fmtNum(n) { return n.toLocaleString('tr-TR'); }
+  function updateCounter() {
+    var txt = '';
+    if (MODE.type === 'pdf' && P.pages.length) txt = 'Sayfa ' + (indexAtView(P.pages) + 1) + ' / ' + P.pages.length;
+    else if (MODE.type === 'pptx') {
+      var sl = content.querySelectorAll('.slide');
+      if (sl.length) txt = 'Slayt ' + (indexAtView(sl) + 1) + ' / ' + sl.length;
+    } else if (X.wb && X.tbody && X.rowList) {
+      var i = Math.max(0, Math.floor((viewTop() - docTop(X.tbody)) / 26));
+      var r = X.rowList[Math.min(i, X.rowList.length - 1)];
+      txt = (X.names.length > 1 ? X.names[X.sheet] + ' · ' : '') + 'Satır ' + fmtNum((r || 0) + 1);
+    } else if (MODE.type) {
+      var h = document.documentElement.scrollHeight - viewH();
+      txt = '%' + (h > 0 ? Math.min(100, Math.round(viewTop() / h * 100)) : 100);
+    }
+    if (txt !== lastCounter) { lastCounter = txt; if (isAndroid) Android.setPage(txt); }
+  }
+  var cTick = 0;
+  function counterSoon() { clearTimeout(cTick); cTick = setTimeout(updateCounter, 150); }
+  window.addEventListener('scroll', counterSoon, { passive: true });
+  if (vv) vv.addEventListener('scroll', counterSoon);
+
+  /* ---------- İçindekiler ---------- */
+  var OUT = [];
+  window.getOutline = function () {
+    OUT = [];
+    if (MODE.type === 'pdf' && P.word) {
+      JSON.parse(P.word.outline()).forEach(function (h) { OUT.push({ t: h.t, el: P.pages[h.p], l: Math.min(h.l, 4) }); });
+      if (!OUT.length) P.pages.forEach(function (p, i) { OUT.push({ t: 'Sayfa ' + (i + 1), el: p, l: 1 }); });
+    } else if (MODE.type === 'pdf') {
+      P.pages.forEach(function (p, i) { OUT.push({ t: 'Sayfa ' + (i + 1), el: p, l: 1 }); });
+    } else if (MODE.type === 'pptx' || MODE.type === 'ppt') {
+      var wraps = content.querySelectorAll('.slide, .textSlide');
+      wraps.forEach(function (s, i) {
+        var t = (s.innerText || s.textContent || '').trim().split('\n').filter(function (x) { return x.trim(); })[0] || '';
+        OUT.push({ t: (i + 1) + '. ' + (t.length > 60 ? t.slice(0, 57) + '…' : t || '(başlıksız)'), el: s, l: 1 });
+      });
+    } else if (X.wb) {
+      X.names.forEach(function (n, i) { OUT.push({ t: n, sheet: i, l: 1 }); });
+    } else {
+      content.querySelectorAll('h1, h2, h3, h4').forEach(function (h) {
+        var t = h.textContent.trim();
+        if (t) OUT.push({ t: t.length > 70 ? t.slice(0, 67) + '…' : t, el: h, l: +h.tagName.charAt(1) });
+      });
+    }
+    return JSON.stringify(OUT.map(function (o) { return { t: o.t, l: o.l }; }));
+  };
+  window.goOutline = function (i) {
+    var o = OUT[i];
+    if (!o) return;
+    if (o.sheet != null) { selectSheet(o.sheet); return; }
+    if (o.el) o.el.scrollIntoView({ block: 'start' });
+    counterSoon();
+  };
+
+  /* ---------- Yazdırma / PDF olarak kaydet ---------- */
+  window.preparePrint = function () {
+    loading(true, 'Yazdırmaya hazırlanıyor…');
+    var waits = [];
+    if (X.wb && X.renderAll) X.renderAll();
+    if (MODE.type === 'pdf') {
+      P.pages.slice(0, 400).forEach(function (p) {
+        var img = p.firstChild;
+        if (!img.getAttribute('src') || !img.complete) {
+          if (!img.getAttribute('src')) { p._print = true; loadPage(p, P.W); }
+          waits.push(new Promise(function (res) { img.onload = img.onerror = res; }));
+        }
+      });
+    }
+    var timeout = new Promise(function (res) { setTimeout(res, 25000); });
+    Promise.race([Promise.all(waits), timeout]).then(function () {
+      loading(false);
+      if (isAndroid) Android.doPrint(); else window.print();
+    });
+  };
+
+  /* ---------- Sunum modu (PowerPoint) ---------- */
+  function setupPresentation() {
+    var deck = content.querySelector('.deck');
+    if (!deck) return;
+    var badge = document.createElement('div');
+    badge.className = 'presBadge';
+    document.body.appendChild(badge);
+    var slides = deck.querySelectorAll('.slideWrap');
+    var hideT = 0;
+    function cur() { return Math.round(deck.scrollLeft / deck.clientWidth); }
+    function show() {
+      badge.textContent = (cur() + 1) + ' / ' + slides.length;
+      badge.style.opacity = 1; clearTimeout(hideT);
+      hideT = setTimeout(function () { badge.style.opacity = 0; }, 1400);
+    }
+    function go(d) { deck.scrollTo({ left: (cur() + d) * deck.clientWidth, behavior: 'smooth' }); }
+    deck.addEventListener('scroll', function () { clearTimeout(deck._t); deck._t = setTimeout(show, 120); }, { passive: true });
+    deck.addEventListener('click', function (e) {
+      var x = e.clientX / window.innerWidth;
+      if (x < 0.3) go(-1); else if (x > 0.7) go(1); else show();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') go(1);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(-1);
+    });
+    window.addEventListener('resize', function () { var c = cur(); setTimeout(function () { deck.scrollLeft = c * deck.clientWidth; }, 50); });
+    show();
+  }
+
+  /* ---------- Belge gösterildikten sonra ---------- */
+  function afterRender(type) {
+    MODE.type = type;
+    if (MODE.present) {
+      if (type === 'pptx') setupPresentation();
+      else if (isAndroid) Android.exitPresentation();
+      return;
+    }
+    var hasOutline = type === 'pdf' || type === 'pptx' || type === 'ppt' || !!X.wb ||
+      !!content.querySelector('h1, h2, h3, h4');
+    if (isAndroid) {
+      Android.setFeatures(type === 'pptx' && !!content.querySelector('.slide'), hasOutline);
+      Android.rendered();
+    }
+    setTimeout(updateCounter, 400);
+  }
+
+  /* ---------- Başlat ---------- */
+  function fmtSize(n) {
+    if (!(n > 0)) return '';
+    return n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+  function start() {
+    if (isAndroid && Android.web) { // web sürümü: dosya tarayıcının kendi deposundan (IndexedDB) gelir
+      Android.load(function (name, buf) {
+        if (!buf) return showError('Dosya bu cihazda bulunamadı. Ana ekrandan yeniden açın.');
+        loading(true, 'Açılıyor… ' + fmtSize(buf.byteLength));
+        openBuffer(name, buf, Android.getUri());
+      });
+    } else if (isAndroid) {
+      var name = Android.getName() || 'dosya', uri = Android.getUri();
+      fetch('/pdf/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
+        if (!info) return openFile(name, uri);
+        POS.key = uri ? 'pos:' + uri : null; POS.ready = false;
+        showPdf(info);
+        addRecent(name, uri, 'pdf');
+        loading(false);
+        if (!MODE.present) posRestore();
+        afterRender('pdf');
+      });
+    } else { // tarayıcıda deneme
+      loading(false);
+      $('picker').hidden = false;
+      $('fileInput').onchange = function (e) {
+        var f = e.target.files[0]; if (!f) return;
+        loading(true);
+        f.arrayBuffer().then(function (buf) { openBuffer(f.name, buf, 'test:' + f.name); });
+      };
+    }
+  }
+  function openFile(name, uri) {
+    {
+      fetch('/file', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('Dosya okunamadı (' + r.status + ').');
+        var size = +r.headers.get('X-File-Size');
+        loading(true, 'Açılıyor… ' + fmtSize(size));
+        if (size > 150 * 1048576) throw new Error('Dosya çok büyük (' + fmtSize(size) + '). Telefonda açılması bellek yetersizliğine yol açabilir.');
+        return r.arrayBuffer();
+      }).then(function (buf) {
+        return openBuffer(name, buf, uri);
+      }).catch(function (e) {
+        var m = e && e.message ? e.message : String(e);
+        if (/memory|allocation|RangeError/i.test(m)) m = 'Telefonun belleği bu dosya için yetersiz kaldı.';
+        showError(m);
+      });
+    }
+  }
+  start();
+})();

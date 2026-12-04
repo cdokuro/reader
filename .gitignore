@@ -1,0 +1,19 @@
+# İmza: anahtar deposu ve parolası asla depoya girmez
+*.keystore
+*.jks
+signing.env
+
+# Derleme çıktıları
+OfisOkuyucu/build/
+OfisOkuyucu/web-dist/
+**/target/
+*.apk
+*.idsig
+*.zip
+*.log
+
+# Yerel araç ayarları
+.claude/
+
+# Büyük deneme dosyası (50.000 satırlık Excel), yerelde üretilir
+test-samples/buyuk.xlsx

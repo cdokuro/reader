@@ -1,0 +1,41 @@
+[package]
+name = "reader-pdf"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Reader (web): PDF sayfalarını tarayıcıda çizen ve metnini çıkaran ince köprü (hayro, WebAssembly)"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+hayro = { version = "=0.7.1" }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+serde_json = "1"
+kurbo = "0.13"
+wasm-bindgen = "=0.2.129"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 0
+strip = true
+
+# craft-libs (5299d8d) içindeki yamalı kopyalar; vendor/hayro-stack altına kopyalandı
+[patch.crates-io]
+hayro = { path = "../../vendor/hayro-stack/hayro" }
+hayro-interpret = { path = "../../vendor/hayro-stack/hayro-interpret" }
+hayro-syntax = { path = "../../vendor/hayro-stack/hayro-syntax" }
+hayro-jbig2 = { path = "../../vendor/hayro-stack/hayro-jbig2" }
+hayro-cmap = { path = "../../vendor/hayro-stack/hayro-cmap" }
+hayro-postscript = { path = "../../vendor/hayro-stack/hayro-postscript" }
+vello_common = { path = "../../vendor/hayro-stack/vello_common" }
+vello_cpu = { path = "../../vendor/hayro-stack/vello_cpu" }
+kurbo = { path = "../../vendor/hayro-stack/kurbo" }
+linesweeper = { path = "../../vendor/hayro-stack/linesweeper" }
