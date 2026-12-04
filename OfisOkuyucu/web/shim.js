@@ -15,6 +15,7 @@
       if (!id || !window.ReaderStore) return cb(name, null);
       ReaderStore.get(id).then(function (r) {
         if (!r) return cb(name, null);
+        if (r.buf) return cb(r.name || name, r.buf);
         return r.blob.arrayBuffer().then(function (buf) { cb(r.name || name, buf); });
       }).catch(function () { cb(name, null); });
     },

@@ -14,7 +14,11 @@ kendi deposunda (IndexedDB) tutulur.
 
 ## İndir
 
-[Releases](../../releases) sayfasında:
+- **Android:** [Reader.apk (en güncel sürüm)](https://github.com/cdokuro/reader/releases/latest/download/Reader.apk)
+- **Web / iPhone:** https://serhatbahar.com/reader/ — sayfadaki buton Android'de bu APK'yı indirir,
+  iPhone'da "Ana Ekrana Ekle" adımlarını gösterir (Apple otomatik eklemeye izin vermez).
+
+Tüm sürümler [Releases](../../releases) sayfasında:
 
 - `Reader.apk`: Android 8.0 ve üstü
 - `reader-web.zip`: web sürümü; bir HTTPS sitesinin bir klasörüne (ör. `/reader/`) olduğu gibi açılır.

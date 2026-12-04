@@ -28,13 +28,25 @@
     for (var i = 0; i < s.length; i++) { h1 = Math.imul(h1 ^ s.charCodeAt(i), 16777619); h2 = (h2 * 31 + s.charCodeAt(i)) | 0; }
     return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
   }
+  function readBuf(blob) {
+    if (blob.arrayBuffer) return blob.arrayBuffer();
+    return new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { rej(fr.error); }; fr.readAsArrayBuffer(blob); });
+  }
   window.ReaderStore = {
     idFor: function (f) { return hash(f.name + '|' + f.size + '|' + (f.lastModified || 0)); },
+    // Dosya Blob yerine ham bayt (ArrayBuffer) olarak saklanır: Safari/WebKit'in bazı sürümleri
+    // IndexedDB'ye Blob yazamıyor ("Depolama hatası"); ArrayBuffer her tarayıcıda çalışır.
     put: function (id, name, blob) {
-      return tx('readwrite', function (st) { return st.put({ id: id, name: name, blob: blob, size: blob.size, t: Date.now() }); })
-        .then(function () { return ReaderStore.prune(); });
+      return readBuf(blob).then(function (buf) {
+        return tx('readwrite', function (st) { return st.put({ id: id, name: name, buf: buf, type: blob.type || '', size: buf.byteLength, t: Date.now() }); });
+      }).then(function () { return ReaderStore.prune(); });
     },
-    get: function (id) { return tx('readonly', function (st) { return st.get(id); }); },
+    get: function (id) {
+      return tx('readonly', function (st) { return st.get(id); }).then(function (r) {
+        if (r && r.buf && !r.blob) r.blob = new Blob([r.buf], { type: r.type || 'application/octet-stream' });
+        return r;
+      });
+    },
     remove: function (id) { return tx('readwrite', function (st) { return st.delete(id); }); },
     clear: function () { return tx('readwrite', function (st) { return st.clear(); }); },
     // en yeni KEEP dosyayı tut, gerisini sil (telefonun depolaması dolmasın)
