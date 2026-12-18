@@ -15,7 +15,7 @@ for f in ['style.css', 'viewer.js', 'pptx.js', 'legacy.js', 'chart.js', 'odf.js'
     shutil.copy(os.path.join(ASSETS, f), OUT)
 for d in ['lib', 'grid', 'word']:
     shutil.copytree(os.path.join(ASSETS, d), os.path.join(OUT, d))
-for f in ['index.html', 'home.css', 'home.js', 'home-night.js', 'install.js', 'store.js', 'shim.js', 'web.js', 'web.css', 'manifest.webmanifest']:
+for f in ['index.html', 'home.css', 'home.js', 'home-night.js', 'install.js', 'store.js', 'shim.js', 'web.js', 'update.js', 'web.css', 'manifest.webmanifest']:
     shutil.copy(os.path.join(HERE, f), OUT)
 for d in ['icons', 'pdf']:
     shutil.copytree(os.path.join(HERE, d), os.path.join(OUT, d))
@@ -35,7 +35,7 @@ m = re.search(r'<script>\n(.*?)</script>', v, re.S)
 open(os.path.join(OUT, 'viewer-boot.js'), 'w', encoding='utf-8').write(m.group(1))
 v = v.replace(m.group(0), head[:-len('<script>')] + '<script src="viewer-boot.js"></script>')
 v = v.replace('<link rel="stylesheet" href="style.css">', '<link rel="stylesheet" href="style.css">\n<link rel="stylesheet" href="web.css">', 1)
-v = v.replace('<script src="viewer.js"></script>', '<script src="viewer.js"></script>\n<script src="web.js"></script>', 1)
+v = v.replace('<script src="viewer.js"></script>', '<script src="viewer.js"></script>\n<script src="web.js"></script>\n<script src="update.js"></script>', 1)
 assert v.count('shim.js') == 1 and v.count('web.js') == 1 and '<script>' not in v
 open(os.path.join(OUT, 'viewer.html'), 'w', encoding='utf-8').write(v)
 

@@ -242,6 +242,7 @@
 
   /* ---------- Köprü çağrıları ---------- */
   UI.setEditable = function (on) { ST.editable = on; };
+  UI.isDirty = function () { return !!ST.dirty; };
   UI.setDirty = function (on) { ST.dirty = on; $('wSave').hidden = !on; };
   UI.editCell = editCell;
   UI.endEdit = function () { ST.editing = false; UI.setDirty(false); };
@@ -261,5 +262,5 @@
   UI._queue = [];
 
   window.addEventListener('beforeunload', function (e) { if (ST.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
+  // service worker ve güncelleme bildirimi: update.js
 })();

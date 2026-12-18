@@ -116,5 +116,5 @@
   window.addEventListener('dragover', function (e) { e.preventDefault(); });
   window.addEventListener('drop', function (e) { e.preventDefault(); depth = 0; dz.hidden = true; openFile(e.dataTransfer.files[0]); });
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
+  // service worker ve güncelleme bildirimi: update.js
 })();
