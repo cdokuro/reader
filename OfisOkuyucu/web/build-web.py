@@ -11,7 +11,7 @@ OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '
 
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(OUT)
-for f in ['style.css', 'viewer.js', 'pptx.js', 'legacy.js']:
+for f in ['style.css', 'viewer.js', 'pptx.js', 'legacy.js', 'chart.js', 'odf.js', 'docedit.js']:
     shutil.copy(os.path.join(ASSETS, f), OUT)
 for d in ['lib', 'grid', 'word']:
     shutil.copytree(os.path.join(ASSETS, d), os.path.join(OUT, d))

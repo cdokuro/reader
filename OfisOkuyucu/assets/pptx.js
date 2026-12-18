@@ -480,6 +480,16 @@
       var tbl = gd ? kid(gd, 'tbl') : null;
       if (tbl) return '<div class="sh" style="' + bx + '">' + this.table(tbl, src) + '</div>';
       var uri = gd ? gd.getAttribute('uri') || '' : '';
+      if (/chart/.test(uri) && window.OOChart) { // grafik: kendi XML'inden SVG olarak çiz
+        var cEl = desc(gd, 'chart'), cr = cEl ? src.rels[attrR(cEl, 'id')] : null;
+        if (cr && cr.target) {
+          try {
+            var cDoc = await this.pkg.xml(cr.target);
+            var svgS = OOChart.svg(cDoc, gxf.cx / Math.max(1, gxf.cy));
+            if (svgS) return '<div class="sh" style="' + bx + '">' + svgS + '</div>';
+          } catch (e) { console.warn('grafik çizilemedi', e); }
+        }
+      }
       var label = /chart/.test(uri) ? 'Grafik' : /diagram/.test(uri) ? 'SmartArt' : 'Nesne';
       // Grafiğin/nesnenin önizleme resmi varsa onu göster
       return '<div class="ph" style="' + bx + '">' + label + '</div>';

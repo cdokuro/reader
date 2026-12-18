@@ -217,3 +217,32 @@ html.night .empty { color: #aab4c0; }
 .drawing svg, .drawing img { width: 100%; height: 100%; display: block; }
 .grid.eng td { overflow: hidden; }
 html.night .drawing { filter: none; }
+
+/* ---- Resim, HTML, RTF, OpenDocument ---- */
+.imgView { display: flex; justify-content: center; padding: 16px; }
+.imgView img { max-width: 100%; height: auto; background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.18); }
+.htmlPage iframe { width: 100%; min-height: 300px; border: 0; display: block; background: #fff; }
+.rtfTable, .odfTable { border-collapse: collapse; margin: 8px 0; max-width: 100%; }
+.rtfTable td, .odfTable td { border: 1px solid #c8cdd4; padding: 3px 6px; vertical-align: top; }
+.odfTable td p { margin: 0; }
+.odf img.odfImg { height: auto; }
+.odf .odfNote { display: block; font-size: .85em; color: #5f6b7a; margin: 2px 0 6px; }
+.rtf hr.pb { border: 0; border-top: 1px dashed #c8cdd4; margin: 24px 0; }
+.slide .odfShape { display: flex; flex-direction: column; overflow: visible; line-height: 1.2; overflow-wrap: break-word; padding: .2em .4em; box-sizing: border-box; }
+.slide .odfShape p { margin: 0; }
+.slide .odfShape ul { margin: 0; padding-left: 1.2em; }
+.slide .odfShape table { width: 100%; height: 100%; }
+
+/* ---- Belge düzenleyici (Word / PowerPoint / metin) ---- */
+.edDoc .edPara { min-height: 1.5em; padding: 6px 8px; margin: 2px -8px; border-radius: 6px; border: 1px solid transparent; white-space: pre-wrap; outline: none; line-height: 1.5; }
+.edDoc .edPara:hover { border-color: #dfe3e8; }
+.edDoc .edPara:focus { border-color: #2B579A; background: #f5f8fd; }
+.edDoc .edPara:empty::before { content: '\00a0'; }
+.edDoc .edPara.h1 { font-size: 1.6em; font-weight: 600; }
+.edDoc .edPara.h2 { font-size: 1.3em; font-weight: 600; }
+.edDoc .edPara.h3, .edDoc .edPara.h4 { font-size: 1.1em; font-weight: 600; }
+.edDoc .edPara.inTable { margin-left: 8px; border-left: 3px solid #dfe3e8; border-radius: 0 6px 6px 0; }
+.edDoc .edSep { margin: 18px 0 6px; padding-top: 10px; border-top: 2px solid #e3e7ec; font-weight: 700; color: #C43E1C; font-size: .9em; }
+.edDoc .edSep:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+textarea.edText { width: 100%; min-height: 300px; border: 0; outline: none; resize: none; font: 15px/1.55 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto; background: transparent; color: inherit; box-sizing: border-box; }
+html.night .edDoc .edPara:focus { background: #222a35; }

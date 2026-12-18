@@ -28,8 +28,10 @@
   var LIBS = {
     xlsx: ['lib/xlsx.full.min.js'],
     docx: ['lib/mammoth.browser.min.js'],
-    pptx: ['lib/jszip.min.js', 'pptx.js'],
-    legacy: ['lib/xlsx.full.min.js', 'legacy.js']
+    pptx: ['lib/jszip.min.js', 'chart.js', 'pptx.js'],
+    legacy: ['lib/xlsx.full.min.js', 'legacy.js'],
+    odf: ['lib/jszip.min.js', 'odf.js'],
+    edit: ['lib/jszip.min.js', 'docedit.js']
   };
   var loaded = {};
   function loadScript(src) {
@@ -83,19 +85,57 @@
   }
 
   /* ---------- Tür tanıma ---------- */
+  // ZIP'in içindeki dosya adları (sondaki merkez dizinden; uzantıdan bağımsız tanıma için)
+  function zipNames(u8) {
+    var names = [], dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    var lo = Math.max(0, u8.length - 65557);
+    for (var i = u8.length - 22; i >= lo; i--) {
+      if (dv.getUint32(i, true) !== 0x06054b50) continue;
+      var count = dv.getUint16(i + 10, true), off = dv.getUint32(i + 16, true), dec = new TextDecoder();
+      for (var k = 0; k < count && off + 46 <= u8.length; k++) {
+        if (dv.getUint32(off, true) !== 0x02014b50) break;
+        var nl = dv.getUint16(off + 28, true), el = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
+        names.push(dec.decode(u8.subarray(off + 46, off + 46 + nl)));
+        off += 46 + nl + el + cl;
+      }
+      break;
+    }
+    return names;
+  }
+  function imageType(u8) {
+    if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) return 'image/png';
+    if (u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF) return 'image/jpeg';
+    if (u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x38) return 'image/gif';
+    if (u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 && u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return 'image/webp';
+    if (u8[0] === 0x42 && u8[1] === 0x4D && u8.length > 26) return 'image/bmp';
+    return null;
+  }
   async function detect(name, u8) {
     var ext = (name.split('.').pop() || '').toLowerCase();
+    if (!u8.length) return 'empty';
     var zip = u8[0] === 0x50 && u8[1] === 0x4B;
     var cfb = u8[0] === 0xD0 && u8[1] === 0xCF && u8[2] === 0x11 && u8[3] === 0xE0;
     if (zip) {
-      var head = new TextDecoder('latin1').decode(u8.subarray(0, Math.min(u8.length, 200000)));
-      if (/word\//.test(head) || ext === 'docx' || ext === 'docm' || ext === 'dotx') return 'docx';
-      if (/ppt\//.test(head) || /^(pptx|ppsx|pptm|potx)$/.test(ext)) return 'pptx';
-      if (/xl\//.test(head) || /^(xlsx|xlsm|xltx|xlsb|ods)$/.test(ext)) return 'xlsx';
-      if (/spreadsheet/.test(head)) return 'xlsx';
+      // önce içeriğe bak (yanlış uzantılı dosyalar da doğru açılsın), sonra uzantıya
+      var head = new TextDecoder('latin1').decode(u8.subarray(0, Math.min(u8.length, 400)));
+      var odf = /mimetype\s*application\/vnd\.oasis\.opendocument\.(text|spreadsheet|presentation|graphics)/.exec(head);
+      if (odf) return { text: 'odt', spreadsheet: 'xlsx', presentation: 'odp', graphics: 'odp' }[odf[1]];
+      var names = zipNames(u8), has = function (re) { return names.some(function (n) { return re.test(n); }); };
+      if (has(/^word\/document[^/]*\.xml$/) || has(/^word\//) && !has(/^(xl|ppt)\//)) return 'docx';
+      if (has(/^ppt\/presentation\.xml$/) || has(/^ppt\/slides\//)) return 'pptx';
+      if (has(/^xl\//)) return 'xlsx';
+      if (has(/^content\.xml$/) && has(/^META-INF\/manifest\.xml$/)) return { odt: 'odt', ott: 'odt', odp: 'odp', otp: 'odp' }[ext] || 'xlsx';
+      if (ext === 'docx' || ext === 'docm' || ext === 'dotx') return 'docx';
+      if (/^(pptx|ppsx|pptm|potx)$/.test(ext)) return 'pptx';
+      if (/^(xlsx|xlsm|xltx|xlsb|ods)$/.test(ext)) return 'xlsx';
       if (ext === 'odt') return 'odt';
-      return 'xlsx';
+      if (ext === 'odp') return 'odp';
+      if (ext === 'epub' || has(/^OEBPS\//)) return 'unsupported:E-kitap (EPUB)';
+      return names.length ? 'unsupported:ZIP arşivi' : 'corrupt';
     }
+    var img = imageType(u8);
+    if (img) return 'image';
+    if (/^(heic|heif|avif)$/.test(ext)) return 'unsupported:HEIC/AVIF fotoğraf';
     if (cfb) {
       await need('legacy');
       try {
@@ -109,7 +149,17 @@
     if (ext === 'csv' || ext === 'tsv') return 'csv';
     if (ext === 'xls' || ext === 'xml' && /<\?mso-application progid="Excel/.test(new TextDecoder().decode(u8.subarray(0, 400)))) return 'xls';
     if (u8[0] === 0x7B && u8[1] === 0x5C && u8[2] === 0x72) return 'rtf';
-    if (u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46) return 'pdf';
+    // PDF imzası bazen ilk baytlardan sonra gelir
+    var top = new TextDecoder('latin1').decode(u8.subarray(0, Math.min(u8.length, 1024)));
+    if (top.indexOf('%PDF-') >= 0) return 'pdf';
+    if (ext === 'pdf') return 'corrupt';
+    if (ext === 'svg' || /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(top)) return 'svg';
+    if (/^(html?|xhtml|mht)$/.test(ext) || /^\s*(<!doctype html|<html)/i.test(top)) return 'html';
+    if (/^(doc|dot)$/.test(ext) && /^\s*<\?xml/.test(top) && /schemas\.microsoft\.com\/office\/word|w:wordDocument/.test(top + new TextDecoder().decode(u8.subarray(0, 4000)))) return 'unsupported:Word 2003 XML';
+    // tanınmayan ikili (binary) dosyayı anlamsız karakterlerle göstermek yerine söyle
+    var bad = 0, n = Math.min(u8.length, 4096);
+    for (var i = 0; i < n; i++) { var b = u8[i]; if (b === 0 || b < 9 || (b > 13 && b < 32 && b !== 27)) bad++; }
+    if (n && bad / n > 0.1 && !(u8[0] === 0xFF && u8[1] === 0xFE) && !(u8[0] === 0xFE && u8[1] === 0xFF)) return 'unsupported:Tanınmayan ikili dosya';
     return 'text';
   }
   function decodeText(u8) {
@@ -120,43 +170,140 @@
   }
 
   /* ---------- Açma ---------- */
+  // Kütüphanelerin İngilizce/teknik hatalarını anlaşılır Türkçeye çevir
+  function friendly(e, type) {
+    var m = e && e.message ? e.message : String(e);
+    if (/memory|allocation|RangeError|out of bounds/i.test(m)) return 'Cihazın belleği bu dosya için yetersiz kaldı.';
+    if (/zip|central directory|EOCD|Corrupted|end of data|invalid.*archive/i.test(m)) return 'Dosya bozuk ya da yarım inmiş görünüyor (arşiv yapısı okunamadı). Dosyayı yeniden indirip deneyin.';
+    if (/password|encrypt/i.test(m)) return 'Bu dosya parola ile korunuyor. Parolasız bir kopyasını açmayı deneyin.';
+    if (/body element|not a Word|not a valid spreadsheet|Cannot find file|not.*presentation/i.test(m)) return 'Dosyanın içeriği uzantısıyla uyuşmuyor ya da dosya bozuk.';
+    if (type === 'pdf' && /invalid|parse|xref|trailer/i.test(m)) return 'Bu PDF açılamadı; dosya bozuk ya da eksik görünüyor.';
+    return m;
+  }
+
+  // Açık belge (düzenleme için özgün baytlar)
+  var DOC = { u8: null, name: '', uri: null, type: null, ed: null, saved: null };
+
   async function openBuffer(name, buf, uri) {
     var u8 = new Uint8Array(buf);
     var type = await detect(name, u8);
     POS.key = uri ? 'pos:' + uri : null;
     POS.ready = false;
-    var kind = { docx: 'word', doc: 'word', rtf: 'word', odt: 'word', pptx: 'ppt', ppt: 'ppt', xlsx: 'excel', xls: 'excel', csv: 'excel' }[type] || 'text';
+    DOC = { u8: u8, name: name, uri: uri, type: type, ed: null, saved: null };
+    X.wb = null; X.book = null; X.vUpdate = null;
+    var kind = { docx: 'word', doc: 'word', rtf: 'word', odt: 'word', pptx: 'ppt', ppt: 'ppt', odp: 'ppt', xlsx: 'excel', xls: 'excel', csv: 'excel', pdf: 'pdf' }[type] || 'text';
     tabs.hidden = true;
+    content.className = '';
     content.innerHTML = '';
     try {
-      if (type === 'docx' && !READ_MODE && await tryWord(u8)) { addRecent(name, uri, kind); loading(false); posRestore(); afterRender('pdf'); return; }
+      if (type === 'docx' && !READ_MODE && await tryWord(u8)) { addRecent(name, uri, kind); loading(false); posRestore(); afterRender('pdf'); editableFor('docx'); return; }
       if (type === 'pdf' && await tryPdf(u8)) { addRecent(name, uri, 'pdf'); loading(false); if (!MODE.present) posRestore(); afterRender('pdf'); return; }
       else if (type === 'docx') { await need('docx'); await showDocx(buf); }
       else if (type === 'doc') { await need('legacy'); showDoc(u8); }
       else if (type === 'pptx') { await need('pptx'); await showPptx(buf); }
       else if (type === 'ppt') { await need('legacy'); showPpt(u8); }
+      else if (type === 'odt') { await need('odf'); await OdfView.text(buf, content); }
+      else if (type === 'odp') {
+        await need('odf');
+        var np = await OdfView.slides(buf, content, function (i, total) { $('loadingText').textContent = 'Slayt ' + i + ' / ' + total; });
+        if (!np) content.innerHTML = '<div class="error">Sunuda slayt bulunamadı.</div>';
+        type = 'pptx'; // sunum modu, sayaç ve içindekiler PowerPoint ile aynı
+      }
       else if ((type === 'xlsx' || type === 'xls' || type === 'csv') && await tryEngine(name, u8, type, uri)) { /* GridCraft motoru */ }
       else if (type === 'xlsx' || type === 'xls') await need('xlsx'), showWorkbook(XLSX.read(u8, { type: 'array', cellStyles: true, cellDates: false, cellFormula: true }), name, uri);
       else if (type === 'csv') {
         await need('xlsx');
-        var csvText = decodeText(u8).replace(/^\uFEFF/, '');
+        var csvText = decodeText(u8).replace(/^﻿/, '');
         var firstLine = csvText.split('\n')[0];
         X.csvFS = firstLine.split(';').length > firstLine.split(',').length ? ';' : (firstLine.indexOf('\t') >= 0 ? '\t' : ',');
         showWorkbook(XLSX.read(csvText, { type: 'string', raw: false, FS: X.csvFS }), name, uri);
       }
-      else if (type === 'rtf') showPlain(rtfToText(decodeText(u8)));
+      else if (type === 'rtf') showRtf(u8);
+      else if (type === 'image' || type === 'svg') showImage(u8, type === 'svg' ? 'image/svg+xml' : imageType(u8));
+      else if (type === 'html') showHtml(decodeText(u8));
+      else if (type === 'empty') showNote('Bu dosya boş (0 bayt). Gönderen kişiden yeniden göndermesini isteyin.');
       else if (type === 'encrypted') throw new Error('Bu dosya parola ile korunuyor. Parolasız bir kopyasını açmayı deneyin.');
+      else if (type === 'corrupt') throw new Error('Dosya bozuk ya da yarım inmiş görünüyor. Dosyayı yeniden indirip deneyin.');
+      else if (/^unsupported:/.test(type)) throw new Error(type.slice(12) + ' biçimi Reader ile açılamıyor.');
       else if (type === 'pdf') throw new Error('Bu PDF açılamadı. Dosya bozuk olabilir.');
-      else if (type === 'odt') throw new Error('ODT (OpenDocument metin) biçimi desteklenmiyor.');
       else showPlain(decodeText(u8));
       addRecent(name, uri, kind);
       loading(false);
       if (!MODE.present) posRestore();
       afterRender(type);
+      if (DOC.type === 'pptx' || DOC.type === 'docx') editableFor(DOC.type);
+      if (type === 'text' || type === 'html') editableFor('text');
     } catch (e) {
       console.error(e);
-      showError(e && e.message ? e.message : String(e));
+      showError(friendly(e, type));
     }
+  }
+
+  /* ---------- Küçük düzenlemeler (Word, PowerPoint, metin) ---------- */
+  function editableFor(kind) {
+    if (MODE.present) return;
+    DOC.editKind = kind;
+    if (isAndroid) Android.setEditable(true);
+  }
+  async function docEditStart() {
+    loading(true, 'Düzenleyici açılıyor…');
+    try {
+      await need('edit');
+      X.vUpdate = null;
+      content.className = 'editing';
+      var src = DOC.saved || DOC.u8;
+      DOC.ed = await DocEdit.start(DOC.editKind, src, DOC.name, content, function () { if (isAndroid) Android.setDirty(true); }, decodeText);
+      window.scrollTo(0, 0);
+    } catch (e) {
+      console.error(e);
+      alert('Düzenleme açılamadı: ' + friendly(e));
+      if (isAndroid && Android.endEdit) Android.endEdit();
+    }
+    loading(false);
+  }
+  async function docEditSave() {
+    if (!DOC.ed) return;
+    try {
+      var r = await DOC.ed.save();
+      var ext = (DOC.name.indexOf('.') >= 0 ? DOC.name.split('.').pop() : '').toLowerCase();
+      if (!ext) ext = DOC.editKind === 'docx' ? 'docx' : DOC.editKind === 'pptx' ? 'pptx' : 'txt';
+      var base = DOC.name.replace(/\.[^.]+$/, '').replace(/ \(düzenlendi\)$/, '');
+      DOC.saved = r.bytes;
+      var bin = '';
+      for (var i = 0; i < r.bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 0x8000));
+      var b64 = btoa(bin), suggested = base + ' (düzenlendi).' + ext;
+      if (isAndroid) Android.saveFile(b64, suggested, r.mime);
+      else { window.__lastSave = { b64: b64, name: suggested }; window.onSaved(); }
+    } catch (e) { alert('Kaydedilemedi: ' + friendly(e)); }
+  }
+  // Kaydettikten sonra belgeyi yeni hâliyle yeniden göster
+  function docEditDone(newUri, newName) {
+    if (newName) { DOC.name = newName; DOC.uri = newUri; addRecent(newName, newUri, DOC.editKind === 'pptx' ? 'ppt' : DOC.editKind === 'docx' ? 'word' : 'text'); }
+    var bytes = DOC.saved;
+    DOC.ed = null;
+    if (isAndroid && Android.endEdit) Android.endEdit();
+    if (bytes) { loading(true, 'Yenileniyor…'); openBuffer(DOC.name, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), DOC.uri); }
+  }
+
+  function showNote(msg) {
+    content.innerHTML = '<div class="error" style="color:#4a5568"><b>Gösterilecek içerik yok</b><p>' + esc(msg) + '</p></div>';
+  }
+  function showImage(u8, mime) {
+    var url = URL.createObjectURL(new Blob([u8], { type: mime }));
+    content.innerHTML = '<div class="imgView"><img alt="" src="' + url + '"></div>';
+  }
+  // HTML dosyası: betikler çalışmadan, ayrı bir çerçevede gösterilir
+  function showHtml(html) {
+    content.innerHTML = '<article class="page htmlPage"><iframe sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe></article>';
+    var f = content.querySelector('iframe');
+    f.onload = function () {
+      try {
+        var d = f.contentDocument;
+        Array.prototype.forEach.call(d.querySelectorAll('a'), function (a) { a.removeAttribute('href'); });
+        f.style.height = Math.max(300, d.documentElement.scrollHeight + 20) + 'px';
+      } catch (e) { f.style.height = '80vh'; }
+    };
+    f.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'">' + html;
   }
 
   /* ---------- Word ---------- */
@@ -176,15 +323,117 @@
         return l.trim() ? '<p>' + esc(l) + '</p>' : '';
       }).join('') + '</article>';
   }
-  function rtfToText(rtf) {
-    // Basit RTF temizleyici: kontrol kelimelerini atar, \'xx karakterlerini çözer
-    var out = rtf.replace(/\{\\\*[^{}]*\}/g, '')
-      .replace(/\{\\(fonttbl|colortbl|stylesheet|info)[\s\S]*?\}\s*\}/g, '')
-      .replace(/\\par[d]?\b ?/g, '\n').replace(/\\line\b ?/g, '\n').replace(/\\tab\b ?/g, '\t')
-      .replace(/\\'([0-9a-f]{2})/gi, function (m, h) { return new TextDecoder('windows-1254').decode(new Uint8Array([parseInt(h, 16)])); })
-      .replace(/\\u(-?\d+)\??/g, function (m, n) { n = +n; if (n < 0) n += 65536; return String.fromCharCode(n); })
-      .replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '');
-    return out.trim();
+  // RTF -> HTML: kalın/italik/altı çizili, renk, boyut, hizalama, tablolar, Türkçe kod sayfası, \uN
+  function rtfToHtml(u8) {
+    var src = new TextDecoder('latin1').decode(u8);
+    var SKIP = /^(fonttbl|colortbl|stylesheet|info|pict|object|header|headerl|headerr|headerf|footer|footerl|footerr|footerf|listtable|listoverridetable|rsidtbl|generator|xmlnstbl|themedata|colorschememapping|latentstyles|datastore|mmathPr|pgdsctbl|revtbl|filetbl|fldinst|bkmkstart|bkmkend|nonshppict|shpinst|sp|sn|sv|txe|xe|tc)$/;
+    var colors = [], fonts = {}, defCp = 1252;
+    var cpOf = function (st) { var f = fonts[st.f]; return f && f.cp ? f.cp : defCp; };
+    var decCache = {};
+    var dec = function (cp, bytes) {
+      var name = cp === 65001 ? 'utf-8' : cp === 932 ? 'shift_jis' : cp === 936 ? 'gbk' : 'windows-' + cp;
+      try { return (decCache[name] || (decCache[name] = new TextDecoder(name))).decode(new Uint8Array(bytes)); }
+      catch (e) { return new TextDecoder('windows-1254').decode(new Uint8Array(bytes)); }
+    };
+    var CS2CP = { 0: 1252, 162: 1254, 161: 1253, 204: 1251, 238: 1250, 186: 1257, 177: 1255, 178: 1256, 222: 874, 163: 1258, 128: 932, 134: 936 };
+    // Önce yazı tipi ve renk tablolarını oku
+    var ft = /\{\\fonttbl([\s\S]*?)\}\s*\}/.exec(src);
+    if (ft) ft[1].replace(/\\f(\d+)[^;{}]*?(?:\\fcharset(\d+))?[^;{}]*;/g, function (m, id, cs) {
+      var c = /\\fcharset(\d+)/.exec(m); fonts[id] = { cp: c ? CS2CP[c[1]] || 0 : 0 }; return m;
+    });
+    var ct = /\{\\colortbl\s*;?([\s\S]*?)\}/.exec(src);
+    colors.push(null);
+    if (ct) ct[1].split(';').forEach(function (e) {
+      var r = /\\red(\d+)/.exec(e), g = /\\green(\d+)/.exec(e), b = /\\blue(\d+)/.exec(e);
+      if (r || g || b) colors.push('rgb(' + (r ? r[1] : 0) + ',' + (g ? g[1] : 0) + ',' + (b ? b[1] : 0) + ')');
+    });
+    var m0 = /\\ansicpg(\d+)/.exec(src); if (m0) defCp = +m0[1];
+
+    var st = { b: 0, i: 0, u: 0, s: 0, cf: 0, fs: 0, f: '', skip: false, uc: 1, al: '' }, stack = [];
+    var out = '', para = '', pend = [], uSkip = 0;
+    var tableOpen = false, inRow = false, row = '', cell = '';
+    var openRow = function () { if (inRow) return; if (!tableOpen) { if (para) { out += '<p>' + para + '</p>'; para = ''; } out += '<table class="rtfTable">'; tableOpen = true; } inRow = true; row = ''; cell = ''; };
+    var closeTable = function () { if (tableOpen && !inRow) { out += '</table>'; tableOpen = false; } };
+    var flushBytes = function () { if (pend.length) { addText(dec(cpOf(st), pend)); pend = []; } };
+    var span = function (t) {
+      var css = '';
+      if (st.b) css += 'font-weight:bold;'; if (st.i) css += 'font-style:italic;';
+      if (st.u) css += 'text-decoration:underline;'; if (st.s) css += 'text-decoration:line-through;';
+      if (st.cf && colors[st.cf]) css += 'color:' + colors[st.cf] + ';';
+      if (st.fs && st.fs !== 24) css += 'font-size:' + (st.fs / 2) + 'pt;';
+      return css ? '<span style="' + css + '">' + t + '</span>' : t;
+    };
+    var addText = function (t) { if (!t) return; var h = span(esc(t)); if (inRow) cell += h; else { closeTable(); para += h; } };
+    var endPara = function () {
+      flushBytes();
+      if (inRow) { cell += '<br>'; return; }
+      closeTable();
+      out += '<p' + (st.al ? ' style="text-align:' + st.al + '"' : '') + '>' + (para || '&nbsp;') + '</p>';
+      para = '';
+    };
+    var i = 0, n = src.length;
+    while (i < n) {
+      var ch = src[i];
+      if (ch === '{') { flushBytes(); stack.push(Object.assign({}, st)); i++; continue; }
+      if (ch === '}') { flushBytes(); st = stack.pop() || st; i++; continue; }
+      if (ch === '\\') {
+        var nx = src[i + 1];
+        if (nx === "'") { // \'hh
+          if (uSkip > 0) { uSkip--; i += 4; continue; }
+          if (!st.skip) pend.push(parseInt(src.substr(i + 2, 2), 16));
+          i += 4; continue;
+        }
+        if (nx === '*') { st.skip = true; i += 2; continue; }
+        if (nx === '\\' || nx === '{' || nx === '}') { if (!st.skip) { flushBytes(); addText(nx); } i += 2; continue; }
+        if (nx === '~') { if (!st.skip) { flushBytes(); addText(' '); } i += 2; continue; }
+        if (nx === '-' || nx === '_') { if (nx === '_' && !st.skip) { flushBytes(); addText('-'); } i += 2; continue; }
+        if (nx === '\n' || nx === '\r') { if (!st.skip) endPara(); i += 2; continue; }
+        var m = /^([a-zA-Z]+)(-?\d+)? ?/.exec(src.substr(i + 1, 40));
+        if (!m) { i += 2; continue; }
+        i += 1 + m[0].length;
+        var w = m[1], p = m[2] != null ? +m[2] : null;
+        if (SKIP.test(w)) { st.skip = true; continue; }
+        if (st.skip) continue;
+        if (w !== 'u') flushBytes();
+        switch (w) {
+          case 'par': case 'sect': endPara(); break;
+          case 'line': if (inRow) cell += '<br>'; else para += '<br>'; break;
+          case 'tab': addText('\t'); break;
+          case 'page': endPara(); out += '<hr class="pb">'; break;
+          case 'b': st.b = p !== 0; break; case 'i': st.i = p !== 0; break;
+          case 'ul': st.u = p !== 0; break; case 'ulnone': st.u = 0; break; case 'strike': st.s = p !== 0; break;
+          case 'cf': st.cf = p || 0; break; case 'fs': st.fs = p || 24; break; case 'f': st.f = String(p); break;
+          case 'plain': st.b = st.i = st.u = st.s = 0; st.cf = 0; st.fs = 0; break;
+          case 'pard': st.al = ''; break;
+          case 'qc': st.al = 'center'; break; case 'qr': st.al = 'right'; break; case 'qj': st.al = 'justify'; break; case 'ql': st.al = ''; break;
+          case 'uc': st.uc = p == null ? 1 : p; break;
+          case 'u': flushBytes(); addText(String.fromCharCode(p < 0 ? p + 65536 : p)); uSkip = st.uc; break;
+          case 'emdash': addText('—'); break; case 'endash': addText('–'); break; case 'bullet': addText('•'); break;
+          case 'lquote': addText('‘'); break; case 'rquote': addText('’'); break; case 'ldblquote': addText('“'); break; case 'rdblquote': addText('”'); break;
+          case 'trowd': case 'intbl': openRow(); break;
+          case 'cell': openRow(); row += '<td>' + cell + '</td>'; cell = ''; break;
+          case 'row': if (inRow) { out += '<tr>' + row + '</tr>'; row = ''; cell = ''; inRow = false; } break;
+        }
+        continue;
+      }
+      if (ch === '\r' || ch === '\n') { i++; continue; }
+      if (uSkip > 0) { uSkip--; i++; continue; }
+      if (!st.skip) {
+        pend.push(src.charCodeAt(i) & 0xff);
+      }
+      i++;
+    }
+    flushBytes();
+    if (inRow) { out += '<tr>' + row + (cell ? '<td>' + cell + '</td>' : '') + '</tr>'; inRow = false; }
+    closeTable();
+    if (para) out += '<p>' + para + '</p>';
+    return out;
+  }
+  function showRtf(u8) {
+    var html = '';
+    try { html = rtfToHtml(u8); } catch (e) { console.warn('RTF', e); }
+    if (!html.replace(/<[^>]+>|&nbsp;/g, '').trim()) html = '<p><i>Belgede metin bulunamadı.</i></p>';
+    content.innerHTML = '<article class="page rtf">' + html + '</article>';
   }
 
   /* ---------- Metin ---------- */
@@ -507,7 +756,7 @@
   }
 
   window.setEditMode = function (on) {
-    if (!X.wb) return;
+    if (!X.wb) { if (on && DOC.editKind && !DOC.ed) docEditStart(); return; }
     X.edit = !!on;
     var y = window.scrollY, x = window.scrollX;
     if (X.book) renderEngineSheet(); else renderSheet(currentSheet());
@@ -535,7 +784,7 @@
   }
 
   window.saveWorkbook = function () {
-    if (!X.wb) return;
+    if (!X.wb) { if (DOC.ed) docEditSave(); return; }
     if (X.book) return engSave();
     try {
       var fmt = fileFormat(X.name), b64;
@@ -558,6 +807,7 @@
   };
 
   window.onSaved = function (newUri, newName) {
+    if (!X.wb && DOC.ed) return docEditDone(newUri, newName);
     X.dirty = false;
     if (newName) { X.name = newName; X.uri = newUri; addRecent(newName, newUri, 'excel'); }
     if (X.book) {

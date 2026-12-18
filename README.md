@@ -3,10 +3,12 @@
 Word, Excel, PowerPoint, PDF ve metin dosyalarını **internetsiz, yalnızca cihazda** açan okuyucu.
 Android uygulaması (APK) ve iPhone / tarayıcı için kurulabilir web uygulaması (PWA).
 
-- **Word (.docx):** gerçek sayfa düzeni (sayfa sayfa, Word'deki gibi), içindekiler, arama. Eski .doc ve .rtf de açılır.
-- **Excel (.xlsx, .xls, .csv):** biçimler, birleştirilmiş hücreler, grafikler; **düzenleme** ve canlı formül hesaplama, .xlsx olarak kaydetme. Türkçe sayı biçimi (1.234,50).
-- **PowerPoint (.pptx, .ppt):** slaytlar, sunum modu (kaydırarak geçiş).
-- **PDF:** sayfa sayfa çizim, metin araması, yazdırma.
+- **Word (.docx, .docm):** gerçek sayfa düzeni (sayfa sayfa, Word'deki gibi), içindekiler, arama; **metin düzenleme** (biçim, resim ve tablolar korunur). Eski .doc, .rtf ve OpenDocument .odt de açılır.
+- **Excel (.xlsx, .xlsm, .xls, .ods, .csv):** biçimler, birleştirilmiş hücreler, grafikler; **düzenleme** ve canlı formül hesaplama, .xlsx olarak kaydetme. Türkçe sayı biçimi (1.234,50).
+- **PowerPoint (.pptx, .ppsx, .pptm, .ppt) ve OpenDocument .odp:** slaytlar, grafikler, sunum modu (kaydırarak geçiş); slayt **metinlerini düzenleme**.
+- **PDF:** sayfa sayfa çizim, metin araması, yazdırma. Android'in PDF çizicisi açamazsa uygulamanın kendi PDF motoru devreye girer.
+- **Metin, HTML, resim:** .txt / .md / .json / .log düzenlenebilir; HTML betikler çalışmadan gösterilir; PNG, JPG, GIF, WebP, SVG.
+- Uzantısı yanlış ya da hiç olmayan dosyalar içeriğinden tanınır; bozuk veya boş dosyalarda anlaşılır bir uyarı çıkar.
 - PC görünümü (iki parmakla yakınlaştırma), okuma modu, gece modu, kaldığın yerden devam, son açılanlar.
 
 Uygulamanın internet izni yoktur; dosyalar hiçbir sunucuya gönderilmez. Web sürümünde dosyalar tarayıcının

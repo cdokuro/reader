@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
                 editMode = true;
                 updateEditBtn();
                 web.evaluateJavascript("window.setEditMode && window.setEditMode(true)", null);
-                Toast.makeText(this, "Düzenleme modu: değiştirmek istediğiniz hücreye dokunun", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, isSheet() ? "Düzenleme modu: değiştirmek istediğiniz hücreye dokunun" : "Düzenleme modu: değiştirmek istediğiniz metne dokunun", Toast.LENGTH_LONG).show();
             } else {
                 web.evaluateJavascript("window.saveWorkbook && window.saveWorkbook()", null);
             }
@@ -792,12 +792,15 @@ public class MainActivity extends Activity {
             try {
                 openPdf(uri, null);
             } catch (SecurityException se) {
-                setFile(uri, name);
-                askPdfPassword(uri);
-                return;
+                if (Build.VERSION.SDK_INT >= 35) {
+                    setFile(uri, name);
+                    askPdfPassword(uri);
+                    return;
+                }
+                closePdf(); // eski Android: parolalı PDF'i yerleşik motor denesin
             } catch (Throwable t) {
-                Toast.makeText(this, "PDF açılamadı: " + t.getMessage(), Toast.LENGTH_LONG).show();
-                return;
+                // Android'in PDF çizicisi açamadı (bozuk/alışılmadık PDF): uygulamanın kendi PDF motoru dener
+                closePdf();
             }
         }
         setFile(uri, name);
@@ -834,6 +837,11 @@ public class MainActivity extends Activity {
     private void updateEditBtn() {
         editBtn.setVisibility(editable && inViewer ? View.VISIBLE : View.GONE);
         editBtn.setText(editMode ? (dirty ? "Kaydet •" : "Kaydet") : "Düzenle");
+    }
+
+    private boolean isSheet() {
+        String n = fileName == null ? "" : fileName.toLowerCase();
+        return n.matches(".*\\.(xlsx|xlsm|xls|xltx|xlsb|ods|csv|tsv)$");
     }
 
     private void confirmLeave(Runnable then) {
@@ -967,7 +975,8 @@ public class MainActivity extends Activity {
         pendingSave = bytes;
         new AlertDialog.Builder(this)
                 .setTitle("Kaydet")
-                .setMessage("Not: Değerler ve formüller korunur; hücre renkleri ve yazı biçimleri kaybolabilir.")
+                .setMessage(isSheet() ? "Not: Değerler ve formüller korunur; hücre renkleri ve yazı biçimleri kaybolabilir."
+                        : "Dosyanın düzeni, resimleri ve biçimleri korunur; yalnızca değiştirdiğiniz metinler yazılır.")
                 .setPositiveButton("Orijinalin üzerine yaz", (d, w) -> {
                     if (fileUri != null) writeTo(Uri.parse(fileUri), "wt");
                 })
@@ -1049,6 +1058,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setEditable(boolean on) { runOnUiThread(() -> { editable = on; updateEditBtn(); }); }
         @JavascriptInterface public void setDirty(boolean on) { runOnUiThread(() -> { dirty = on; updateEditBtn(); }); }
         @JavascriptInterface public void editCell(String ref, String value) { runOnUiThread(() -> showCellEditor(ref, value)); }
+        @JavascriptInterface public void endEdit() { runOnUiThread(() -> { editMode = false; dirty = false; updateEditBtn(); }); }
 
         @JavascriptInterface public void saveFile(String b64, String suggested, String mime) {
             byte[] bytes = Base64.decode(b64, Base64.DEFAULT);

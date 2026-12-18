@@ -107,7 +107,7 @@
   $('wMore').onclick = function () {
     var items = [];
     if (ST.present) items.push({ t: 'Sunum modu', sub: 'Tam ekran, kaydırarak slayt geçişi', fn: function () { location.href = viewerUrl('present'); } });
-    if (ST.editable && !ST.editing) items.push({ t: 'Düzenle', sub: 'Hücreye dokunarak değiştir', fn: function () { ST.editing = true; window.setEditMode && window.setEditMode(true); } });
+    if (ST.editable && !ST.editing) items.push({ t: 'Düzenle', sub: 'Metne ya da hücreye dokunarak değiştir', fn: function () { ST.editing = true; window.setEditMode && window.setEditMode(true); } });
     if (ST.editable && ST.dirty) items.push({ t: 'Kaydet', sub: 'Değişiklikleri dosya olarak indir', fn: save });
     items.push({ t: 'Yazdır / PDF olarak kaydet', fn: function () { window.preparePrint ? window.preparePrint() : window.print(); } });
     items.push({ t: 'Paylaş / indir', sub: 'Özgün dosyayı', fn: shareOriginal });
@@ -244,6 +244,7 @@
   UI.setEditable = function (on) { ST.editable = on; };
   UI.setDirty = function (on) { ST.dirty = on; $('wSave').hidden = !on; };
   UI.editCell = editCell;
+  UI.endEdit = function () { ST.editing = false; UI.setDirty(false); };
   UI.saveFile = saveFile;
   UI.setSearchCount = function (txt) { $('wCnt').textContent = txt === '0' ? 'yok' : txt; };
   var pageT = 0;

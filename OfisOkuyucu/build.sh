@@ -16,8 +16,10 @@ echo "[1/6] Kaynaklar derleniyor"
 "$BT/aapt2$EXE" compile --dir res -o build/res.zip
 
 echo "[2/6] Bağlanıyor"
+# APK varlıkları: assets/ + web sürümünün PDF motoru (Android'in PDF çizicisi açamazsa yedek)
+mkdir -p build/assets && cp -r assets/. build/assets/ && cp -r web/pdf build/assets/pdf
 "$BT/aapt2$EXE" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml \
-  -A assets --java build/gen build/res.zip --min-sdk-version 26 --target-sdk-version 35 ${DEBUG:+--debug-mode}
+  -A build/assets --java build/gen build/res.zip --min-sdk-version 26 --target-sdk-version 35 ${DEBUG:+--debug-mode}
 
 echo "[3/6] Java derleniyor"
 javac --release 11 -encoding UTF-8 -nowarn -cp "$JAR" -d build/classes \

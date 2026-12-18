@@ -22,6 +22,7 @@
     setEditable: function (on) { call('setEditable', !!on); },
     setDirty: function (on) { call('setDirty', !!on); },
     editCell: function (ref, val) { call('editCell', ref, val); },
+    endEdit: function () { call('endEdit'); },
     saveFile: function (b64, suggested, mime) { call('saveFile', b64, suggested, mime); },
     setSearchCount: function (txt) { call('setSearchCount', txt); },
     setPage: function (txt) { call('setPage', txt); },
