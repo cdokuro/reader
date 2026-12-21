@@ -14,6 +14,16 @@ Android uygulaması (APK) ve iPhone / tarayıcı için kurulabilir web uygulamas
 Uygulamanın internet izni yoktur; dosyalar hiçbir sunucuya gönderilmez. Web sürümünde dosyalar tarayıcının
 kendi deposunda (IndexedDB) tutulur.
 
+## Tarayıcıda düzenleme
+
+Dosyayı açıp üstteki **Düzenle** düğmesini kullanın. **Kopyayı kaydet** veya Ctrl+S ile yeni dosya indirilir ve son dosyalara eklenir. Asıl dosya değişmez.
+
+- Word'de paragrafın metnini, yazı boyutunu, kalın, italik, altı çizili biçimini ve hizasını değiştirin veya **+ Paragraf** ile altına yazın. Düzenlenen paragrafta karışık biçimler ilk kelimenin biçimine dönüşebilir. Eski .doc dosyalarından yalnızca metin alınarak .docx oluşturulur.
+- PDF'de **Metin ekle** ile yazıp sayfaya dokunun. Kalem, elle imza, vurgu veya beyaz kapatma için sürükleyin. Sayfalar arasında gezinmek için **Kaydır** aracına dönün. Kaydetmeden önce geri alabilir ve yineleyebilirsiniz.
+- PDF eklemeleri görüntü olarak kaydedilir. Beyaz kapatma alttaki veriyi silmez. Gizli bilgi sansürlemek için kullanmayın. Çizilen imza elektronik imza değildir.
+
+PDF yazma için pdf-lib 1.17.1 kullanılır (MIT, web/pdf/pdf-lib-LICENSE.md).
+
 ## İndir
 
 - **Android:** [Reader.apk (en güncel sürüm)](https://github.com/cdokuro/reader/releases/latest/download/Reader.apk)

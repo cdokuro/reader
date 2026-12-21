@@ -108,6 +108,7 @@
     if (!f) throw new Error('Word içeriği bulunamadı.');
     var doc = new DOMParser().parseFromString(await f.async('string'), 'application/xml');
     var body = doc.getElementsByTagNameNS(W_NS, 'body')[0];
+    if (!body.getElementsByTagNameNS(W_NS,"p").length) body.insertBefore(doc.createElementNS(W_NS,"w:p"),body.firstChild);
     var paras = Array.prototype.slice.call(body.getElementsByTagNameNS(W_NS, 'p'));
     var list = [];
     paras.forEach(function (p) {
@@ -120,7 +121,9 @@
     });
     container.innerHTML = '<div class="editNote">✎ Paragraflara dokunup metni değiştirin; bitirince <b>Kaydet</b>. Biçim, resim ve tablolar korunur. Değiştirdiğiniz paragrafın içinde farklı biçimli kelimeler varsa hepsi ilk kelimenin biçimini alır.</div>' +
       '<article class="page edDoc">' + fieldsHtml(list) + '</article>';
-    bindDirty(container, onDirty);
+    const article = container.querySelector('.edDoc');
+    bindDirty(article, onDirty);
+    if (window.ReaderUI) wordTools(article, list, onDirty);
     return {
       dirty: function () { readFields(container, list); return list.some(function (it) { return it.now != null && it.now !== it.text; }); },
       save: async function () {
@@ -176,7 +179,96 @@
     };
   }
 
+  // Legacy .doc imports only the text Reader can extract.
+  async function convert(text) {
+    const z = new JSZip();
+    z.file('[Content_Types].xml', XML_DECL + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    z.file('_rels/.rels', XML_DECL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    z.file('word/document.xml', XML_DECL + '<w:document xmlns:w="' + W_NS + '"><w:body>' +
+      text.split(/\r?\n/).map(t => '<w:p><w:r><w:t xml:space="preserve">' + esc(t.replace(/[\x00-\x08\x0b-\x1f]/g,'')) + '</w:t></w:r></w:p>').join('') + '</w:body></w:document>');
+    return z.generateAsync({type:'uint8array'});
+  }
+
+  function wordTools(root,list,onDirty) {
+    const bar = ReaderUI.tools('<div class="toolRow"><button data-key="b"><b>Kalın</b></button>' +
+      '<button data-key="i"><i>İtalik</i></button><button data-key="u"><u>Altı çizili</u></button>' +
+      '<select aria-label="Punto"><option value="">Punto</option>' + [9,10,11,12,14,16,18,20,24,28,32,36,48].map(n => '<option>'+n+'</option>').join('') +
+      '</select></div><div class="toolRow"><select aria-label="Hizalama"><option value="left">Sola hizala</option><option value="center">Ortala</option><option value="right">Sağa hizala</option><option value="both">İki yana yasla</option></select>' +
+      '<button id="newPara">+ Paragraf</button></div>');
+    const [size,align] = bar.querySelectorAll('select');
+    let active;
+    function prop(parent,key,value) {
+      if (!parent) return;
+      let el = Array.from(parent.children).find(n => n.namespaceURI === W_NS && n.localName === key);
+      if (value === undefined) return el;
+      if (!el) {
+        el = parent.ownerDocument.createElementNS(W_NS,'w:'+key);
+        parent.insertBefore(el,key.endsWith('Pr') ? parent.firstChild : null);
+      }
+      if (value !== null) el.setAttributeNS(W_NS,'w:val',value);
+      return el;
+    }
+    function val(parent,key) {
+      const node = prop(parent,key);
+      return node && (node.getAttributeNS(W_NS,'val') || '1');
+    }
+    function select(el) {
+      active = el;
+      const p = list[+el.dataset.i].p, run = textNodes(p,W_NS)[0];
+      const rp = prop(run && run.parentNode,'rPr');
+      bar.querySelectorAll('[data-key]').forEach(btn => {
+        const v = val(rp,btn.dataset.key);
+        btn.setAttribute('aria-pressed',!!v && !/^(0|false|none|off)$/.test(v));
+      });
+      size.value = (+val(rp,'sz') / 2) || '';
+      align.value = val(prop(p,'pPr'),'jc') || 'left';
+    }
+    function change(key,value) {
+      if (!active) return;
+      const p = list[+active.dataset.i].p;
+      if (key === 'jc') {
+        prop(prop(p,'pPr',null),key,value);
+        active.style.textAlign = value === 'both' ? 'justify' : value;
+      } else {
+        if (!textNodes(p,W_NS).length) setParaText(p,W_NS,'w',' ');
+        textNodes(p,W_NS).forEach(t => prop(prop(t.parentNode,'rPr',null),key,value));
+        const on = value !== '0' && value !== 'none';
+        if (key === 'b') active.style.fontWeight = on ? 'bold' : 'normal';
+        if (key === 'i') active.style.fontStyle = on ? 'italic' : 'normal';
+        if (key === 'u') active.style.textDecoration = on ? 'underline' : 'none';
+        if (key === 'sz') active.style.fontSize = (+value/2)+'pt';
+      }
+      select(active); onDirty();
+    }
+    root.querySelectorAll('.edPara').forEach(el => {
+      if (!el.isContentEditable) el.contentEditable = 'true';
+    });
+    root.onfocusin = e => { if (e.target.matches('.edPara')) select(e.target); };
+    if (list.length) select(root.querySelector('.edPara'));
+    bar.querySelectorAll('button').forEach(btn => btn.onmousedown = e => e.preventDefault());
+    bar.querySelectorAll('[data-key]').forEach(btn => btn.onclick = () => {
+      const k = btn.dataset.key, on = btn.getAttribute('aria-pressed') !== 'true';
+      change(k,k === 'u' ? (on?'single':'none') : (on?'1':'0'));
+    });
+    size.onchange = () => { if (size.value) change('sz',String(+size.value * 2)); };
+    align.onchange = () => change('jc',align.value);
+    bar.querySelector('#newPara').onclick = () => {
+      if (!active) return;
+      const it = list[+active.dataset.i], p = it.p.ownerDocument.createElementNS(W_NS,'w:p');
+      it.p.parentNode.insertBefore(p,it.p.nextSibling);
+      const el = active.cloneNode(false);
+      el.removeAttribute('style'); el.classList.value = 'edPara' + (it.inTable ? ' inTable' : '');
+      el.dataset.i = list.length; list.push({p,text:'',inTable:it.inTable});
+      active.after(el); el.focus(); onDirty();
+    };
+  }
+
+
   window.DocEdit = {
+    convert: convert,
     start: function (kind, bytes, name, container, onDirty, decodeText) {
       if (kind === 'text') return Promise.resolve(startText(bytes, name, container, onDirty, decodeText));
       if (kind === 'docx') return startDocx(bytes, name, container, onDirty);

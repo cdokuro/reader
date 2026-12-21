@@ -15,7 +15,7 @@ for f in ['style.css', 'viewer.js', 'pptx.js', 'legacy.js', 'chart.js', 'odf.js'
     shutil.copy(os.path.join(ASSETS, f), OUT)
 for d in ['lib', 'grid', 'word']:
     shutil.copytree(os.path.join(ASSETS, d), os.path.join(OUT, d))
-for f in ['index.html', 'home.css', 'home.js', 'home-night.js', 'install.js', 'store.js', 'shim.js', 'web.js', 'update.js', 'web.css', 'manifest.webmanifest']:
+for f in ['index.html', 'home.css', 'home.js', 'pdf-edit.js', 'home-night.js', 'install.js', 'store.js', 'shim.js', 'web.js', 'update.js', 'web.css', 'manifest.webmanifest']:
     shutil.copy(os.path.join(HERE, f), OUT)
 for d in ['icons', 'pdf']:
     shutil.copytree(os.path.join(HERE, d), os.path.join(OUT, d))

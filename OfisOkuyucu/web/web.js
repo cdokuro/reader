@@ -23,10 +23,12 @@
     '<header class="wbar" id="wbar">' +
       '<button class="wi" id="wBack" aria-label="Geri">' + svg('back') + '</button>' +
       '<div class="wtitle" id="wTitle"></div>' +
+      '<button id="wEdit" hidden>Düzenle</button>' +
       '<button class="wi" id="wFind" aria-label="Ara">' + svg('search') + '</button>' +
       '<button class="wi" id="wOutline" aria-label="İçindekiler" hidden>' + svg('list') + '</button>' +
       '<button class="wi" id="wMore" aria-label="Diğer">' + svg('more') + '</button>' +
     '</header>' +
+    '<div id="editTools" hidden></div>' +
     '<div class="wsearch" id="wSearch" hidden>' +
       '<input id="wQ" type="search" placeholder="Belgede ara" autocomplete="off" enterkeyhint="search">' +
       '<span class="wcnt" id="wCnt"></span>' +
@@ -95,6 +97,7 @@
   /* ---------- Üst çubuk ---------- */
   $('wBack').onclick = function () {
     if (ST.dirty && !confirm('Kaydedilmemiş değişiklikler var. Yine de çıkılsın mı?')) return;
+    ST.dirty = false;
     location.href = './';
   };
   var ST = { editable: false, editing: false, dirty: false, present: false, outline: false };
@@ -104,10 +107,31 @@
     if (!list.length) return toast('Bu belgede başlık bulunamadı');
     sheet('İçindekiler', list.map(function (o, i) { return { t: o.t, l: o.l, fn: function () { window.goOutline(i); } }; }));
   };
+  function startEdit() {
+    if (UI.kind === 'doc' && !confirm('Eski .doc belgesinin yalnızca metni yeni bir .docx dosyasına aktarılacak. Devam edilsin mi?')) return;
+    ST.editing = true;
+    $('wEdit').hidden = false;
+    $('wEdit').textContent = 'Vazgeç';
+    $('wFind').hidden = $('wOutline').hidden = true;
+    window.setEditMode(true);
+  }
+  $('wEdit').onclick = function () {
+    if (!ST.editing) return startEdit();
+    if (ST.dirty && !confirm('Kaydedilmemiş değişiklikler silinsin mi?')) return;
+    UI.setDirty(false);
+    location.reload();
+  };
+  UI.tools = function (html) {
+    var tools = $('editTools');
+    tools.innerHTML = html;
+    tools.hidden = false;
+    document.body.style.paddingTop = Math.round((barH + tools.offsetHeight) / s0) + 'px';
+    return tools;
+  };
   $('wMore').onclick = function () {
     var items = [];
     if (ST.present) items.push({ t: 'Sunum modu', sub: 'Tam ekran, kaydırarak slayt geçişi', fn: function () { location.href = viewerUrl('present'); } });
-    if (ST.editable && !ST.editing) items.push({ t: 'Düzenle', sub: 'Metne ya da hücreye dokunarak değiştir', fn: function () { ST.editing = true; window.setEditMode && window.setEditMode(true); } });
+    if (ST.editable && !ST.editing) items.push({ t: 'Düzenle', sub: UI.kind === 'pdf' ? 'Metin, imza ve vurgu ekle' : 'Metne ya da hücreye dokunarak değiştir', fn: startEdit });
     if (ST.editable && ST.dirty) items.push({ t: 'Kaydet', sub: 'Değişiklikleri dosya olarak indir', fn: save });
     items.push({ t: 'Yazdır / PDF olarak kaydet', fn: function () { window.preparePrint ? window.preparePrint() : window.print(); } });
     items.push({ t: 'Paylaş / indir', sub: 'Özgün dosyayı', fn: shareOriginal });
@@ -241,12 +265,38 @@
   }
 
   /* ---------- Köprü çağrıları ---------- */
-  UI.setEditable = function (on) { ST.editable = on; };
+  UI.setEditable = function (on) { ST.editable = on; $('wEdit').hidden = !on || !['doc','docx','pdf'].includes(UI.kind); };
   UI.isDirty = function () { return !!ST.dirty; };
-  UI.setDirty = function (on) { ST.dirty = on; $('wSave').hidden = !on; };
+  UI.setDirty = function (on) { ST.dirty = on; $('wSave').textContent = ST.editing && ['doc','docx','pdf'].includes(UI.kind) ? 'Kopyayı kaydet' : 'Kaydet'; $('wSave').hidden = !on; };
   UI.editCell = editCell;
-  UI.endEdit = function () { ST.editing = false; UI.setDirty(false); };
+  UI.endEdit = function () {
+    ST.editing = false; UI.setDirty(false);
+    UI.setEditable(ST.editable);
+    $('wEdit').textContent = 'Düzenle';
+    $('wFind').hidden = false;
+    $('wOutline').hidden = !ST.outline;
+    $('editTools').hidden = true;
+    $('editTools').textContent = '';
+    document.body.style.paddingTop = Math.round(barH / s0) + 'px';
+  };
   UI.saveFile = saveFile;
+  UI.saveCopy = async function (file) {
+    var copyId = ReaderStore.idFor(file) + '-' + Date.now().toString(36);
+    download(file);
+    await ReaderStore.put(copyId, file.name, file);
+    var url = new URL(location.href);
+    url.searchParams.set('id', copyId); url.searchParams.set('n', file.name);
+    history.replaceState(null, '', url);
+    $('wTitle').textContent = file.name;
+    window.onSaved('web:' + copyId, file.name);
+    toast('Kopya son dosyalara kaydedildi');
+  };
+  window.addEventListener('keydown', function (e) {
+    if (ST.editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (ST.dirty) save();
+    }
+  });
   UI.setSearchCount = function (txt) { $('wCnt').textContent = txt === '0' ? 'yok' : txt; };
   var pageT = 0;
   UI.setPage = function (txt) {

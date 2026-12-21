@@ -8,8 +8,8 @@
   window.ReaderUI = UI;
   window.Android = {
     web: true,
-    getName: function () { return name; },
-    getUri: function () { return 'web:' + id; },
+    getName: function () { return new URLSearchParams(location.search).get('n') || name; },
+    getUri: function () { return 'web:' + (new URLSearchParams(location.search).get('id') || id); },
     isNight: function () { return localStorage.getItem('night') === '1'; },
     load: function (cb) {
       if (!id || !window.ReaderStore) return cb(name, null);

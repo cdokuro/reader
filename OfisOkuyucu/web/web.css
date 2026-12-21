@@ -49,3 +49,14 @@ html.night .wmodal input { background: #121212; color: #dde3ea; border-color: #3
 html.night .wtext { color: #9ec1ee; }
 
 @media print { #webui { display: none !important; } body { padding-top: 0 !important; } }
+
+#webui #wEdit { background:#e0f0ff; color:#153963; font-size:14px; font-weight:600; border:0; border-radius:8px; padding:9px 12px; }
+#editTools { position:absolute; top:52px; left:0; right:0; background:#f5f8fc; color:#223e60; padding:5px 8px; box-shadow:0 3px 8px #10244524; }
+.toolRow { display:flex; height:42px; align-items:center; justify-content:safe center; gap:5px; overflow-x:auto; white-space:nowrap; font-size:13px; }
+#webui .toolRow :is(button,input,select) { flex:none; height:36px; border:1px solid #c9d5e4; border-radius:7px; padding:0 8px; background:white; color:#183c68; font:inherit; }
+#webui .toolRow input[type=text] { flex:1; min-width:100px; max-width:400px; font-size:16px; }
+#webui .toolRow button[aria-pressed=true] { background:#204c86; color:white; }
+#webui .toolRow button:disabled { opacity:.5; }
+.pdfPage canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.edPara { scroll-margin-top:35vh; }
+@media print { #editTools { display:none } }

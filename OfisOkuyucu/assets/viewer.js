@@ -31,6 +31,7 @@
     pptx: ['lib/jszip.min.js', 'chart.js', 'pptx.js'],
     legacy: ['lib/xlsx.full.min.js', 'legacy.js'],
     odf: ['lib/jszip.min.js', 'odf.js'],
+    pdfEdit: ['pdf/pdf-lib.min.js', 'pdf-edit.js'],
     edit: ['lib/jszip.min.js', 'docedit.js']
   };
   var loaded = {};
@@ -197,7 +198,7 @@
     content.innerHTML = '';
     try {
       if (type === 'docx' && !READ_MODE && await tryWord(u8)) { addRecent(name, uri, kind); loading(false); posRestore(); afterRender('pdf'); editableFor('docx'); return; }
-      if (type === 'pdf' && await tryPdf(u8)) { addRecent(name, uri, 'pdf'); loading(false); if (!MODE.present) posRestore(); afterRender('pdf'); return; }
+      if (type === 'pdf' && await tryPdf(u8)) { addRecent(name, uri, 'pdf'); loading(false); if (!MODE.present) posRestore(); afterRender('pdf'); if (window.ReaderUI) editableFor('pdf'); return; }
       else if (type === 'docx') { await need('docx'); await showDocx(buf); }
       else if (type === 'doc') { await need('legacy'); showDoc(u8); }
       else if (type === 'pptx') { await need('pptx'); await showPptx(buf); }
@@ -232,6 +233,7 @@
       if (!MODE.present) posRestore();
       afterRender(type);
       if (DOC.type === 'pptx' || DOC.type === 'docx') editableFor(DOC.type);
+      if (window.ReaderUI && type === 'doc') editableFor('doc');
       if (type === 'text' || type === 'html') editableFor('text');
     } catch (e) {
       console.error(e);
@@ -243,42 +245,57 @@
   function editableFor(kind) {
     if (MODE.present) return;
     DOC.editKind = kind;
+    if (window.ReaderUI) ReaderUI.kind = kind;
     if (isAndroid) Android.setEditable(true);
   }
   async function docEditStart() {
     loading(true, 'Düzenleyici açılıyor…');
     try {
+      if (DOC.editKind === 'pdf') {
+        await need('pdfEdit');
+        DOC.ed = await PdfEdit.start(DOC.u8, content, Android.setDirty);
+        return;
+      }
       await need('edit');
       X.vUpdate = null;
       content.className = 'editing';
       var src = DOC.saved || DOC.u8;
-      DOC.ed = await DocEdit.start(DOC.editKind, src, DOC.name, content, function () { if (isAndroid) Android.setDirty(true); }, decodeText);
+      if (DOC.editKind === 'doc') src = await DocEdit.convert(Legacy.readDoc(src));
+      DOC.ed = await DocEdit.start(DOC.editKind === 'doc' ? 'docx' : DOC.editKind, src, DOC.name, content, function () { if (isAndroid) Android.setDirty(true); }, decodeText);
       window.scrollTo(0, 0);
     } catch (e) {
       console.error(e);
       alert('Düzenleme açılamadı: ' + friendly(e));
       if (isAndroid && Android.endEdit) Android.endEdit();
-    }
-    loading(false);
+    } finally { loading(false); }
   }
   async function docEditSave() {
-    if (!DOC.ed) return;
+    if (!DOC.ed || DOC.saving) return;
+    DOC.saving = true;
+    loading(true, 'Kopya hazırlanıyor…');
     try {
       var r = await DOC.ed.save();
       var ext = (DOC.name.indexOf('.') >= 0 ? DOC.name.split('.').pop() : '').toLowerCase();
+      if (DOC.editKind === 'doc') ext = 'docx';
+      if (DOC.editKind === 'pdf') ext = 'pdf';
       if (!ext) ext = DOC.editKind === 'docx' ? 'docx' : DOC.editKind === 'pptx' ? 'pptx' : 'txt';
       var base = DOC.name.replace(/\.[^.]+$/, '').replace(/ \(düzenlendi\)$/, '');
       DOC.saved = r.bytes;
+      if (window.ReaderUI && ReaderUI.saveCopy && ['doc','docx','pdf'].includes(DOC.editKind)) {
+        await ReaderUI.saveCopy(new File([r.bytes],base + ' (düzenlendi).' + ext,{type:r.mime}));
+        return;
+      }
       var bin = '';
       for (var i = 0; i < r.bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 0x8000));
       var b64 = btoa(bin), suggested = base + ' (düzenlendi).' + ext;
       if (isAndroid) Android.saveFile(b64, suggested, r.mime);
       else { window.__lastSave = { b64: b64, name: suggested }; window.onSaved(); }
     } catch (e) { alert('Kaydedilemedi: ' + friendly(e)); }
+    finally { DOC.saving = false; loading(false); }
   }
   // Kaydettikten sonra belgeyi yeni hâliyle yeniden göster
   function docEditDone(newUri, newName) {
-    if (newName) { DOC.name = newName; DOC.uri = newUri; addRecent(newName, newUri, DOC.editKind === 'pptx' ? 'ppt' : DOC.editKind === 'docx' ? 'word' : 'text'); }
+    if (newName) { DOC.name = newName; DOC.uri = newUri; addRecent(newName, newUri, DOC.editKind === 'pptx' ? 'ppt' : DOC.editKind === 'pdf' ? 'pdf' : /^doc/.test(DOC.editKind) ? 'word' : 'text'); }
     var bytes = DOC.saved;
     DOC.ed = null;
     if (isAndroid && Android.endEdit) Android.endEdit();
