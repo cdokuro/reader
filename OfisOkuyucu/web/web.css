@@ -52,11 +52,33 @@ html.night .wtext { color: #9ec1ee; }
 
 #webui #wEdit { background:#e0f0ff; color:#153963; font-size:14px; font-weight:600; border:0; border-radius:8px; padding:9px 12px; }
 #editTools { position:absolute; top:52px; left:0; right:0; background:#f5f8fc; color:#223e60; padding:5px 8px; box-shadow:0 3px 8px #10244524; }
-.toolRow { display:flex; height:42px; align-items:center; justify-content:safe center; gap:5px; overflow-x:auto; white-space:nowrap; font-size:13px; }
-#webui .toolRow :is(button,input,select) { flex:none; height:36px; border:1px solid #c9d5e4; border-radius:7px; padding:0 8px; background:white; color:#183c68; font:inherit; }
+.toolRow { display:flex; height:49px; align-items:center; justify-content:safe center; gap:4px; overflow-x:auto; white-space:nowrap; font-size:13px; }
+#webui .toolRow :is(button,input,select) { flex:none; height:44px; min-width:44px; border:1px solid #c9d5e4; border-radius:7px; padding:0 5px; background:white; color:#183c68; font-family:inherit; font-size:16px; }
 #webui .toolRow input[type=text] { flex:1; min-width:100px; max-width:400px; font-size:16px; }
 #webui .toolRow button[aria-pressed=true] { background:#204c86; color:white; }
 #webui .toolRow button:disabled { opacity:.5; }
 .pdfPage canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .edPara { scroll-margin-top:35vh; }
+#webui .toolRow label { display:flex;align-items:center;gap:3px; }
+#webui .toolRow input[type=color] { width:44px; padding:2px; }
+#webui .toolRow select[aria-label="PDF aracı"] { max-width:45%;flex:1; }
+#webui #paintMode { min-width:88px;flex:1;max-width:160px; }
+#webui #panPdf { color:white;background:#204c86; }
+#webui #wEdit { min-height:44px; }
+#webui.hasChanges .wpill { bottom:calc(72px + env(safe-area-inset-bottom));pointer-events:none; }
+#webui .toolRow [role=status] { white-space:normal;line-height:1.2; }
+#webui .toolRow [role=status]:empty { display:none; }
+#webui .toolRow [data-key] { font-size:18px; }
+#webui .wsave { min-height:44px;bottom:calc(14px + env(safe-area-inset-bottom)); }
+body.viewerBody #content.editing:has(.edDoc) { padding:12px 10px 100px; }
+.editing .page.edDoc { width:100%;max-width:800px;min-height:60vh;padding:18px;font-size:17px; }
+.editing .editNote { width:auto;max-width:800px;font-size:16px; }
+.edDoc .edPara { min-height:44px;overflow-wrap:anywhere;scroll-margin-top:190px; }
+.edDoc .wordBullet::before { content:"•  ";color:#326ba6; }
+.edDoc .h1,.edDoc .h2,.edDoc .h3 { color:#356395; }
+html.night .edDoc .edPara span { color:inherit!important; }
+.wordTable { overflow:auto;margin:12px 0; }
+.wordRow { display:flex;width:max-content;min-width:100%; }
+.wordCell { flex:1;width:140px;min-width:126px;border:1px solid #b5c8dc;padding:4px 10px; }
+.wordCell .edPara.inTable { margin:0;border-left:1px solid transparent; }
 @media print { #editTools { display:none } }

@@ -82,7 +82,7 @@
       b.className = 'witem' + (it.on ? ' on' : '');
       b.style.paddingLeft = (16 + ((it.l || 1) - 1) * 16) + 'px';
       b.innerHTML = '<span>' + esc(it.t) + '</span>' + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '');
-      b.onclick = function () { closeLayers(); setTimeout(it.fn, 10); };
+      b.onclick = function () { closeLayers(); if(it.direct)it.fn();else setTimeout(it.fn, 10); };
       list.appendChild(b);
     });
     $('wShade').hidden = false; el.hidden = false; el.scrollTop = 0;
@@ -125,7 +125,7 @@
     var tools = $('editTools');
     tools.innerHTML = html;
     tools.hidden = false;
-    document.body.style.paddingTop = Math.round((barH + tools.offsetHeight) / s0) + 'px';
+    document.body.style.paddingTop = Math.round((barH + tools.offsetHeight) / (UI.kind==='docx'||UI.kind==='doc'?1:s0)) + 'px';
     return tools;
   };
   $('wMore').onclick = function () {
@@ -267,7 +267,7 @@
   /* ---------- Köprü çağrıları ---------- */
   UI.setEditable = function (on) { ST.editable = on; $('wEdit').hidden = !on || !['doc','docx','pdf'].includes(UI.kind); };
   UI.isDirty = function () { return !!ST.dirty; };
-  UI.setDirty = function (on) { ST.dirty = on; $('wSave').textContent = ST.editing && ['doc','docx','pdf'].includes(UI.kind) ? 'Kopyayı kaydet' : 'Kaydet'; $('wSave').hidden = !on; };
+  UI.setDirty = function (on) { ui.classList.toggle('hasChanges',!!on); ST.dirty = on; $('wSave').textContent = ST.editing && ['doc','docx','pdf'].includes(UI.kind) ? 'Kopyayı kaydet' : 'Kaydet'; $('wSave').hidden = !on; };
   UI.editCell = editCell;
   UI.endEdit = function () {
     ST.editing = false; UI.setDirty(false);
@@ -282,14 +282,19 @@
   UI.saveFile = saveFile;
   UI.saveCopy = async function (file) {
     var copyId = ReaderStore.idFor(file) + '-' + Date.now().toString(36);
-    download(file);
-    await ReaderStore.put(copyId, file.name, file);
+    const ios=/iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+    if(!ios)download(file);
+    await ReaderStore.put(copyId,file.name,file);
     var url = new URL(location.href);
     url.searchParams.set('id', copyId); url.searchParams.set('n', file.name);
     history.replaceState(null, '', url);
     $('wTitle').textContent = file.name;
     window.onSaved('web:' + copyId, file.name);
-    toast('Kopya son dosyalara kaydedildi');
+    if(ios)sheet('Kopya son dosyalara kaydedildi',[
+      {t:'Paylaş / Dosyalara Kaydet',direct:true,fn:function(){deliver(file);}},
+      {t:'İndir',direct:true,fn:function(){download(file);}}
+    ]);
+    else toast('Kopya son dosyalara kaydedildi');
   };
   window.addEventListener('keydown', function (e) {
     if (ST.editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {

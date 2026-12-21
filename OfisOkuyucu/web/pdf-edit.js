@@ -14,18 +14,28 @@ window.PdfEdit = {
       '<div class="toolRow"><select aria-label="PDF aracı"><option value="scroll">Kaydır</option>' +
       '<option value="replace">Metni değiştir</option><option value="square">Kare</option><option value="rect">Dikdörtgen</option><option value="circle">Daire</option><option value="ellipse">Elips</option><option value="text">Metin ekle</option><option value="pen">Kalem / İmza</option>' +
       '<option value="mark">Vurgula</option><option value="cover">Beyazla kapat</option></select>' +
-      '<button disabled>Geri al</button><button disabled>Yinele</button></div>' +
+      '<button disabled aria-label="Geri al">↶</button><button disabled aria-label="Yinele">↷</button><button aria-label="Kaydır" id="panPdf">Taşı</button></div>' +
       '<div class="toolRow"><input type="text" placeholder="Eklenecek metin" aria-label="Metin" hidden>' +
       '<select aria-label="Yazı boyutu" hidden><option>10</option><option selected>14</option><option>18</option><option>24</option><option>36</option></select>' +
-      '<input type="color" aria-label="Renk" value="#163b78" hidden><select id="paintMode" aria-label="Şekil biçimi" hidden><option value="edge">Sadece kenar</option><option value="fill">Sadece dolgu</option><option value="both">Kenar + dolgu</option></select><label hidden>İç <input type="color" aria-label="Dolgu rengi" value="#ffe192"></label><span role="status"></span></div>');
+      '<label id="edgeLabel" hidden>Kenar <input type="color" aria-label="Kenar rengi" value="#163b78" hidden></label><select id="paintMode" aria-label="Şekil biçimi" hidden><option value="edge">Sadece kenar</option><option value="fill">Sadece dolgu</option><option value="both">Kenar + dolgu</option></select><label hidden>İç <input type="color" aria-label="Dolgu rengi" value="#ffe192"></label><span role="status"></span></div>');
     const [mode, size] = tools.querySelectorAll('select'), [input, color] = tools.querySelectorAll('input');
     const [undo, redo] = tools.querySelectorAll('button'), hint = tools.querySelector('span');
     const edits = [], future = [], layers = new Map();
     const shape = k => ['square','circle','ellipse','rect'].includes(k);
-    const fill = tools.querySelector('label input'), style = tools.querySelector('#paintMode');
+    const fill = tools.querySelector('input[aria-label="Dolgu rengi"]'), style = tools.querySelector('#paintMode');
+    const pan=tools.querySelector('#panPdf');
+    let previous='pen';
+    pan.onclick=()=>{
+      if(mode.value==='scroll')mode.value=previous;
+      else {previous=mode.value;mode.value='scroll';}
+      mode.onchange();
+    };
     style.onchange = () => {
       fill.parentElement.hidden = !shape(mode.value) || style.value === 'edge';
       color.hidden = shape(mode.value) ? style.value === 'fill' : !['pen','text'].includes(mode.value);
+      color.parentElement.hidden=color.hidden;
+      color.parentElement.firstChild.nodeValue=shape(mode.value)?'Kenar ':'Renk ';
+      color.setAttribute('aria-label',shape(mode.value)?'Kenar rengi':'Renk');
     };
     const cache = new Map();
     let current, busy=false;
@@ -59,12 +69,14 @@ window.PdfEdit = {
       finally {busy=false;}
     }
     mode.onchange = () => {
+      pan.textContent=mode.value==='scroll'?'Araç':'Taşı';
+      pan.setAttribute('aria-label',mode.value==='scroll'?'Önceki araca dön':'Sayfayı kaydır');
       input.hidden = size.hidden = mode.value !== 'text';
       style.hidden=!shape(mode.value); style.onchange();
       hint.textContent = shape(mode.value)?'':{replace:'Değiştirmek için yazıya dokunun.',scroll:'Araç seçin, sayfaya dokunun.',text:'',pen:'Çizmek için sürükleyin.',
         mark:'Vurgulanacak alanı sürükleyin.',cover:'Alttaki metin silinmez, kopyalanabilir.'}[mode.value];
       pages.forEach(p => {
-        p.style.touchAction = mode.value === 'scroll' ? 'auto' : 'none';
+        p.style.touchAction = mode.value === 'scroll' ? 'auto' : 'pinch-zoom';
         p.style.cursor = mode.value === 'scroll' ? '' : 'crosshair';
         p.style.userSelect = 'none';
         p.firstChild.draggable = false;
@@ -114,7 +126,7 @@ window.PdfEdit = {
       const c = layers.get(i);
       if (c) c.getContext('2d').clearRect(0,0,sizes[i].w+1,sizes[i].h+1);
       for (const a of edits) if (a.i === i) paint(a);
-      if (current && current.i === i) paint(current);
+      if (current && current.i === i && current.kind!=='replace') paint(current);
       undo.disabled = !edits.length; redo.disabled = !future.length;
       dirty(!!edits.length);
     }
@@ -126,16 +138,20 @@ window.PdfEdit = {
         return [(e.clientX-r.left)*sizes[i].w/r.width,(e.clientY-r.top)*sizes[i].h/r.height];
       }
       p.onpointerdown = e => {
+        if(!e.isPrimary && e.pointerType==='touch'){
+          if(current){const page=current.i;current=null;refresh(page);}
+          return;
+        }
         if (current || e.button !== 0 || mode.value === 'scroll') return;
         e.preventDefault();
         if (mode.value === 'text' && !input.value.trim()) { input.focus(); return; }
-        if(mode.value==="replace"){replace(i,point(e));return;}
+
         p.setPointerCapture(e.pointerId);
         current = {i,style:style.value,fill:fill.value,id:e.pointerId,kind:mode.value,points:[point(e)],text:input.value,size:+size.value,color:color.value};
-        refresh(i);
+        if(current.kind!=='replace')refresh(i);
       };
       p.onpointermove = e => {
-        if (!current || current.id !== e.pointerId || current.kind === 'text') return;
+        if (!current || current.id !== e.pointerId || ['text','replace'].includes(current.kind)) return;
         const previous = current.points[current.points.length-1], next = point(e);
         if (current.kind === 'pen') {
           current.points.push(next);
@@ -146,6 +162,11 @@ window.PdfEdit = {
       };
       p.onpointerup = p.onpointercancel = p.onlostpointercapture = e => {
         if (!current || current.id !== e.pointerId) return;
+        if(current.kind==='replace'){
+          current=null;
+          if(e.type==='pointerup')replace(i,point(e));
+          return;
+        }
         if (e.type === 'pointerup') {
           current.points.push(point(e));
           edits.push(current); future.length = 0;

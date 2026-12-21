@@ -16,6 +16,8 @@ kendi deposunda (IndexedDB) tutulur.
 
 ## Web ve Android üzerinde düzenleme
 
+Word düzenleyicisi telefon genişliğine uyum sağlar. Metin seçerek biçim verin veya paragrafın tamamına uygulamak için içine dokunun. Enter paragrafı böler. PDF’de **Taşı** ile kaydırıp **Araç** ile çizime dönün. iPhone’da kayıttan sonra paylaşım menüsünden **Dosyalara Kaydet** seçilebilir.
+
 Dosyayı açıp üstteki **Düzenle** düğmesini kullanın. Tarayıcıda **Kopyayı kaydet** veya Ctrl+S ile yeni dosya indirilir ve son dosyalara eklenir. Android’de **Kaydet** ile yeni dosyanın konumunu seçin. Asıl dosya değişmez.
 
 - Word'de paragrafın metnini, yazı boyutunu, kalın, italik, altı çizili biçimini ve hizasını değiştirin veya **+ Paragraf** ile altına yazın. Düzenlenen paragrafta karışık biçimler ilk kelimenin biçimine dönüşebilir. Eski .doc dosyalarından yalnızca metin alınarak .docx oluşturulur.

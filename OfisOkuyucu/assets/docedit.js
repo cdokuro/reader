@@ -119,16 +119,36 @@
       }
       list.push({ p: p, text: paraText(p, W_NS), cls: styleOfWordPara(p), inTable: inTable });
     });
-    container.innerHTML = '<div class="editNote">✎ Paragraflara dokunup metni değiştirin; bitirince <b>Kaydet</b>. Biçim, resim ve tablolar korunur. Değiştirdiğiniz paragrafın içinde farklı biçimli kelimeler varsa hepsi ilk kelimenin biçimini alır.</div>' +
+    container.innerHTML = '<div class="editNote">Biçimlendirmek için yazı seçin veya paragrafa dokunun. Enter ile yeni paragraf açın.</div>' +
       '<article class="page edDoc">' + fieldsHtml(list) + '</article>';
     const article = container.querySelector('.edDoc');
     bindDirty(article, onDirty);
+    const cells = new Map();
+    article.querySelectorAll('.inTable').forEach(el => {
+      let cell=list[el.dataset.i].p;
+      while(cell && cell.localName!=='tc') cell=cell.parentNode;
+      if(!cell) return;
+      const row=cell.parentNode, table=row.parentNode;
+      if(!cells.has(table)){
+        const wrap=document.createElement('div');wrap.className='wordTable';
+        el.before(wrap);cells.set(table,wrap);
+      }
+      if(!cells.has(row)){
+        const tr=document.createElement('div');tr.className='wordRow';
+        cells.get(table).append(tr);cells.set(row,tr);
+      }
+      if(!cells.has(cell)){
+        const td=document.createElement('div');td.className='wordCell';
+        cells.get(row).append(td);cells.set(cell,td);
+      }
+      cells.get(cell).append(el);
+    });
     if (window.ReaderUI) wordTools(article, list, onDirty);
     return {
       dirty: function () { readFields(container, list); return list.some(function (it) { return it.now != null && it.now !== it.text; }); },
       save: async function () {
         readFields(container, list);
-        list.forEach(function (it) { if (it.now != null && it.now !== it.text) { setParaText(it.p, W_NS, 'w', it.now); it.text = it.now; } });
+        list.forEach(function (it) { if (it.now != null && it.now !== it.text) { syncText(it,it.now); } });
         zip.file(mainPath, ser(doc));
         var out = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: undefined });
         return { bytes: out, mime: /\.docm$/i.test(name) ? 'application/vnd.ms-word.document.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
@@ -192,9 +212,33 @@
     return z.generateAsync({type:'uint8array'});
   }
 
+  // Preserve runs outside the changed range, including links and embedded drawings.
+  function syncText(it,text) {
+    const nodes=textNodes(it.p,W_NS),old=paraText(it.p,W_NS);
+    if(old===text)return;
+    if(!nodes.length) setParaText(it.p,W_NS,'w',text);
+    else {
+      let start=0,end=0,pos=0,inserted=false;
+      while(start<Math.min(old.length,text.length)&&old[start]===text[start])start++;
+      while(end<Math.min(old.length,text.length)-start&&old[old.length-end-1]===text[text.length-end-1])end++;
+      nodes.forEach(t=>{
+        const s=t.textContent,from=pos;pos+=s.length;
+        if(pos<start||from>old.length-end)return;
+        const mid=inserted?'':text.slice(start,text.length-end);inserted=true;
+        t.textContent=s.slice(0,Math.max(0,start-from))+mid+s.slice(Math.max(0,old.length-end-from));
+        t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
+      });
+    }
+    it.text=text;
+  }
   function wordTools(root,list,onDirty) {
-    const bar = ReaderUI.tools('<div class="toolRow"><button data-key="b"><b>Kalın</b></button>' +
-      '<button data-key="i"><i>İtalik</i></button><button data-key="u"><u>Altı çizili</u></button>' +
+    const vp=document.querySelector('meta[name=viewport]');
+    if(vp){
+      vp.dataset.original=vp.content;
+      vp.content='width=device-width, initial-scale=1, maximum-scale=10, user-scalable=yes';
+    }
+    const bar = ReaderUI.tools('<div class="toolRow"><button aria-label="Kalın" data-key="b"><b>K</b></button>' +
+      '<button aria-label="İtalik" data-key="i"><i>İ</i></button><button aria-label="Altı çizili" data-key="u"><u>A</u></button>' +
       '<select aria-label="Punto"><option value="">Punto</option>' + [9,10,11,12,14,16,18,20,24,28,32,36,48].map(n => '<option>'+n+'</option>').join('') +
       '</select></div><div class="toolRow"><select aria-label="Hizalama"><option value="left">Sola hizala</option><option value="center">Ortala</option><option value="right">Sağa hizala</option><option value="both">İki yana yasla</option></select>' +
       '<button id="newPara">+ Paragraf</button></div>');
@@ -226,6 +270,34 @@
       size.value = (+val(rp,'sz') / 2) || '';
       align.value = val(prop(p,'pPr'),'jc') || 'left';
     }
+    function selection() {
+      const sel=window.getSelection();
+      if(!sel.rangeCount||sel.isCollapsed)return;
+      const range=sel.getRangeAt(0);
+      if(!active.contains(range.commonAncestorContainer))return;
+      const pre=range.cloneRange();pre.selectNodeContents(active);pre.setEnd(range.startContainer,range.startOffset);
+      return [pre.toString().length,pre.toString().length+range.toString().length];
+    }
+    function render(el) {
+      const p=list[el.dataset.i].p,frag=document.createDocumentFragment();
+      const jc=val(prop(p,'pPr'),'jc');
+      if(jc)el.style.textAlign=jc==='both'?'justify':jc;
+      if(prop(prop(p,'pPr'),'numPr'))el.classList.add('wordBullet');
+      textNodes(p,W_NS).forEach(t=>{
+        const rp=prop(t.parentNode,'rPr'),span=document.createElement('span');
+        const on=k=>! /^(0|false|none|off)$/.test(val(rp,k));
+        if(val(rp,'b'))span.style.fontWeight=on('b')?'bold':'normal';
+        if(val(rp,'i'))span.style.fontStyle=on('i')?'italic':'normal';
+        if(val(rp,'u')&&on('u'))span.style.textDecoration='underline';
+        if(+val(rp,'sz'))span.style.fontSize=Math.max(16,+val(rp,'sz')*2/3)+'px';
+        const color=val(rp,'color');
+        if(/^[0-9a-f]{6}$/i.test(color))span.style.color='#'+color;
+        span.textContent=t.textContent;frag.append(span);
+      });
+      el.replaceChildren(frag);
+    }
+    let savedRange;
+    size.addEventListener('pointerdown',()=>{savedRange=selection();});
     function change(key,value) {
       if (!active) return;
       const p = list[+active.dataset.i].p;
@@ -234,19 +306,66 @@
         active.style.textAlign = value === 'both' ? 'justify' : value;
       } else {
         if (!textNodes(p,W_NS).length) setParaText(p,W_NS,'w',' ');
+        const range=selection() || (key==='sz' && savedRange);
+        savedRange=null;
+        if(range){
+          syncText(list[active.dataset.i],active.textContent);
+          let offset=0;
+          textNodes(p,W_NS).forEach(t=>{
+            const run=t.parentNode,s=t.textContent,lo=Math.max(0,range[0]-offset),hi=Math.min(s.length,range[1]-offset);
+            offset+=s.length;
+            if(lo>=hi)return;
+            function split(piece,before){
+              const copy=run.cloneNode(false),node=t.cloneNode(false),pr=prop(run,'rPr');
+              if(pr)copy.appendChild(pr.cloneNode(true));
+              node.textContent=piece;node.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
+              copy.appendChild(node);run.parentNode.insertBefore(copy,before);
+            }
+            if(lo)split(s.slice(0,lo),run);
+            if(hi<s.length)split(s.slice(hi),run.nextSibling);
+            t.textContent=s.slice(lo,hi);
+            prop(prop(run,'rPr',null),key,value);
+          });
+          render(active);select(active);onDirty();return;
+        }
         textNodes(p,W_NS).forEach(t => prop(prop(t.parentNode,'rPr',null),key,value));
+        syncText(list[active.dataset.i],active.textContent);
+        render(active);
         const on = value !== '0' && value !== 'none';
         if (key === 'b') active.style.fontWeight = on ? 'bold' : 'normal';
         if (key === 'i') active.style.fontStyle = on ? 'italic' : 'normal';
         if (key === 'u') active.style.textDecoration = on ? 'underline' : 'none';
-        if (key === 'sz') active.style.fontSize = (+value/2)+'pt';
+        if (key === 'sz') active.style.fontSize = Math.max(16,+value*2/3)+'px';
       }
       select(active); onDirty();
     }
     root.querySelectorAll('.edPara').forEach(el => {
+      render(el);
       if (!el.isContentEditable) el.contentEditable = 'true';
     });
-    root.onfocusin = e => { if (e.target.matches('.edPara')) select(e.target); };
+    root.addEventListener('focusin', e => {
+      if (e.target.matches('.edPara')) {savedRange=null;select(e.target);
+        if(e.target.getBoundingClientRect().top<bar.getBoundingClientRect().bottom)e.target.scrollIntoView({block:'center'});
+      }
+    });
+    root.addEventListener('beforeinput',e=>{
+      if(e.inputType==='insertParagraph' && e.cancelable)splitParagraph(e);
+    });
+    root.addEventListener('keydown',e=>{if(e.key==='Enter')splitParagraph(e);});
+    function splitParagraph(e){
+      if(e.isComposing||!e.target.matches('.edPara'))return;
+      e.preventDefault();
+      const sel=window.getSelection();
+      if(!sel.rangeCount)return;
+      const r=sel.getRangeAt(0);
+      if(!active.contains(r.commonAncestorContainer))return;
+      r.deleteContents();r.setEnd(active,active.childNodes.length);
+      const tail=r.extractContents().textContent;
+      syncText(list[active.dataset.i],active.textContent);
+      bar.querySelector('#newPara').click();
+      active.textContent=tail;
+      sel.collapse(active,0);
+    }
     if (list.length) select(root.querySelector('.edPara'));
     bar.querySelectorAll('button').forEach(btn => btn.onmousedown = e => e.preventDefault());
     bar.querySelectorAll('[data-key]').forEach(btn => btn.onclick = () => {
@@ -262,7 +381,7 @@
       const el = active.cloneNode(false);
       el.removeAttribute('style'); el.classList.value = 'edPara' + (it.inTable ? ' inTable' : '');
       el.dataset.i = list.length; list.push({p,text:'',inTable:it.inTable});
-      active.after(el); el.focus(); onDirty();
+      active.after(el); select(el); el.focus(); el.scrollIntoView({block:'nearest'}); onDirty();
     };
   }
 

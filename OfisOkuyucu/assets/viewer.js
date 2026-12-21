@@ -309,6 +309,16 @@
         await ReaderUI.saveCopy(new File([r.bytes],base + ' (düzenlendi).' + ext,{type:r.mime}));
         return;
       }
+      if(isAndroid && !Android.web && Android.beginCopy){
+        if(!Android.beginCopy(r.bytes.length))throw Error('Kopya için yeterli bellek yok.');
+        for(let off=0;off<r.bytes.length;off+=24576){
+          const chunk=r.bytes.subarray(off,off+24576);
+          if(!Android.appendCopy(btoa(String.fromCharCode.apply(null,chunk))))throw Error('Kopya aktarılamadı.');
+          if(off%(24576*32)===0)await new Promise(resolve=>setTimeout(resolve,0));
+        }
+        if(!Android.finishCopy(base+' (düzenlendi).'+ext,r.mime))throw Error('Eksik kopya.');
+        return;
+      }
       var bin = '';
       for (var i = 0; i < r.bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 0x8000));
       var b64 = btoa(bin), suggested = base + ' (düzenlendi).' + ext;
@@ -321,6 +331,8 @@
   function docEditDone(newUri, newName) {
     if (newName) { DOC.name = newName; DOC.uri = newUri; addRecent(newName, newUri, DOC.editKind === 'pptx' ? 'ppt' : DOC.editKind === 'pdf' ? 'pdf' : /^doc/.test(DOC.editKind) ? 'word' : 'text'); }
     var bytes = DOC.saved;
+    const vp=document.querySelector('meta[name=viewport]');
+    if(vp && vp.dataset.original){vp.content=vp.dataset.original;delete vp.dataset.original;}
     DOC.ed = null;
     if(window.ReaderUI && ReaderUI.clear) ReaderUI.clear();
     if (isAndroid && Android.endEdit) Android.endEdit();

@@ -917,7 +917,7 @@ public class MainActivity extends Activity {
         } else if (requestCode == SAVE_FILE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingSave != null) {
                 writeTo(data.getData(), "w");
-            }
+            } else pendingSave = null;
         }
     }
 
@@ -1065,6 +1065,30 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void editCell(String ref, String value) { runOnUiThread(() -> showCellEditor(ref, value)); }
         @JavascriptInterface public void endEdit() { runOnUiThread(() -> { editMode = false; dirty = false; updateEditBtn(); }); }
 
+        private byte[] copy;
+        private int copied;
+        @JavascriptInterface public boolean beginCopy(int length) {
+            copy = null;
+            copied = 0;
+            if (length <= 0 || length > 160 * 1024 * 1024) return false;
+            try { copy = new byte[length]; return true; }
+            catch (OutOfMemoryError ignored) { return false; }
+        }
+        @JavascriptInterface public boolean appendCopy(String data) {
+            if (copy == null || data.length() > 32768) return false;
+            byte[] part = Base64.decode(data, Base64.DEFAULT);
+            if (part.length > copy.length - copied) return false;
+            System.arraycopy(part, 0, copy, copied, part.length);
+            copied += part.length;
+            return true;
+        }
+        @JavascriptInterface public boolean finishCopy(String suggested, String mime) {
+            if (copy == null || copied != copy.length) return false;
+            final byte[] result = copy;
+            copy = null;
+            runOnUiThread(() -> askSave(result, suggested, mime));
+            return true;
+        }
         @JavascriptInterface public void saveFile(String b64, String suggested, String mime) {
             byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
             runOnUiThread(() -> askSave(bytes, suggested, mime));
