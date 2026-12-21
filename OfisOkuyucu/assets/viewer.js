@@ -256,7 +256,7 @@
     DOC = { u8: u8, name: name, uri: uri, type: type, ed: null, saved: null };
     X.wb = null; X.book = null; X.vUpdate = null;
     X.csvFmt = type === 'csv' ? textFormat(u8) : null;
-    var kind = { docx: 'word', doc: 'word', rtf: 'word', odt: 'word', pptx: 'ppt', ppt: 'ppt', odp: 'ppt', xlsx: 'excel', xls: 'excel', csv: 'excel', pdf: 'pdf' }[type] || 'text';
+    var kind = { docx: 'word', doc: 'word', rtf: 'word', odt: 'word', pptx: 'ppt', ppt: 'ppt', odp: 'ppt', xlsx: 'excel', xls: 'excel', csv: 'excel', pdf: 'pdf', image: 'image', svg: 'image' }[type] || 'text';
     tabs.hidden = true;
     content.className = '';
     content.innerHTML = '';

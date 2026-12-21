@@ -14,7 +14,7 @@
 <main id="home">
   <button id="open" class="openCard">
     <span class="openIcon">＋</span>
-    <span class="openText"><b>Dosya aç</b><small>Word · Excel · PowerPoint · PDF · metin</small></span>
+    <span class="openText"><b>Dosya aç</b><small>Word · Excel · PowerPoint · PDF · metin · resim</small></span>
   </button>
 
   <section id="recentWrap" hidden>
@@ -42,7 +42,8 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   var KIND = {
     word: ['W', 'Word', '#2B579A'], excel: ['X', 'Excel', '#217346'], ppt: ['P', 'PowerPoint', '#C43E1C'],
-    pdf: ['PDF', 'PDF', '#D93025'], text: ['T', 'Metin', '#5f6b7a']
+    pdf: ['PDF', 'PDF', '#D93025'], text: ['T', 'Metin', '#5f6b7a'],
+    image: ['R', 'Resim', '#8E44AD']
   };
   function getRecent() { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { return []; } }
   function setRecent(l) { localStorage.setItem('recent', JSON.stringify(l)); }
@@ -62,7 +63,7 @@
     $('noMatch').hidden = !!shown.length || !list.length;
     var box = $('recent'); box.innerHTML = '';
     shown.forEach(function (r) {
-      var k = KIND[r.kind] || KIND.text;
+      var k = KIND[/\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(r.name || '') ? 'image' : r.kind] || KIND.text;
       var card = document.createElement('div');
       card.className = 'card';
       var thumb = isAndroid ? '/thumb/' + Android.thumbFor(r.uri) + '?t=' + (r.t || 0) : '';

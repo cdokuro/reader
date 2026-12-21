@@ -4,7 +4,8 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   var KIND = {
     word: ['W', 'Word', '#2B579A'], excel: ['X', 'Excel', '#217346'], ppt: ['P', 'PowerPoint', '#C43E1C'],
-    pdf: ['PDF', 'PDF', '#D93025'], text: ['T', 'Metin', '#5f6b7a']
+    pdf: ['PDF', 'PDF', '#D93025'], text: ['T', 'Metin', '#5f6b7a'],
+    image: ['R', 'Resim', '#8E44AD']
   };
   function kindOf(name) {
     var e = (name.split('.').pop() || '').toLowerCase();
@@ -12,6 +13,7 @@
     if (/^(xlsx?|xlsm|xltx|ods|csv|tsv)$/.test(e)) return 'excel';
     if (/^(pptx?|ppsx|pptm)$/.test(e)) return 'ppt';
     if (e === 'pdf') return 'pdf';
+    if (/^(png|jpe?g|gif|webp|bmp|svg|avif|heic)$/.test(e)) return 'image';
     return 'text';
   }
   function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
@@ -49,7 +51,7 @@
     $('noMatch').hidden = !!shown.length || !list.length;
     var box = $('recent'); box.innerHTML = '';
     shown.forEach(function (r) {
-      var k = KIND[r.kind] || KIND[kindOf(r.name)] || KIND.text, id = r.uri.slice(4);
+      var k = KIND[kindOf(r.name) === 'image' ? 'image' : r.kind] || KIND[kindOf(r.name)] || KIND.text, id = r.uri.slice(4);
       var card = document.createElement('div');
       card.className = 'card';
       card.innerHTML =
