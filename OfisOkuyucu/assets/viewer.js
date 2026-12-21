@@ -3,6 +3,25 @@
   var isAndroid = typeof window.Android !== 'undefined';
   var content = $('content'), tabs = $('tabs');
 
+  if (isAndroid && !Android.web) {
+    const css=document.createElement('link');css.rel='stylesheet';css.href='web.css';document.head.appendChild(css);
+    const ui=document.createElement('div');ui.id='webui';
+    const bar=document.createElement('div');bar.id='editTools';bar.hidden=true;bar.style.top='0';
+    ui.appendChild(bar);document.body.appendChild(ui);
+    function positionTools(){
+      const v=window.visualViewport, scale=v?v.scale:1;
+      ui.style.width=(v?v.width:innerWidth)+'px';
+      ui.style.transform='translate('+(v?v.offsetLeft:0)+'px,'+(v?v.offsetTop:0)+'px) scale('+(1/scale)+')';
+      ui.style.width=((v?v.width:innerWidth)*scale)+'px';
+      document.body.style.paddingTop=bar.hidden?'':Math.ceil(bar.offsetHeight/scale)+'px';
+    }
+    if(window.visualViewport){
+      visualViewport.addEventListener('resize',positionTools);
+      visualViewport.addEventListener('scroll',positionTools);
+    }
+    window.ReaderUI={tools(html){bar.innerHTML=html;bar.hidden=false;positionTools();return bar;},
+      clear(){bar.hidden=true;bar.textContent='';positionTools();}};
+  }
   function loading(on, text) {
     $('loading').hidden = !on;
     $('loadingText').textContent = text || 'Açılıyor…';
@@ -253,7 +272,12 @@
     try {
       if (DOC.editKind === 'pdf') {
         await need('pdfEdit');
-        DOC.ed = await PdfEdit.start(DOC.u8, content, Android.setDirty);
+        if(!DOC.u8){
+          const file=await fetch('/file',{cache:'no-store'});
+          if(!file.ok || +file.headers.get('X-File-Size')>150*1048576)throw Error('PDF düzenleme için okunamadı.');
+          DOC.u8=new Uint8Array(await file.arrayBuffer());
+        }
+        DOC.ed = await PdfEdit.start(DOC.u8, content, on=>Android.setDirty(on));
         return;
       }
       await need('edit');
@@ -298,6 +322,7 @@
     if (newName) { DOC.name = newName; DOC.uri = newUri; addRecent(newName, newUri, DOC.editKind === 'pptx' ? 'ppt' : DOC.editKind === 'pdf' ? 'pdf' : /^doc/.test(DOC.editKind) ? 'word' : 'text'); }
     var bytes = DOC.saved;
     DOC.ed = null;
+    if(window.ReaderUI && ReaderUI.clear) ReaderUI.clear();
     if (isAndroid && Android.endEdit) Android.endEdit();
     if (bytes) { loading(true, 'Yenileniyor…'); openBuffer(DOC.name, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), DOC.uri); }
   }
@@ -1464,7 +1489,9 @@
       fetch('/pdf/info', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
         if (!info) return openFile(name, uri);
         POS.key = uri ? 'pos:' + uri : null; POS.ready = false;
+        DOC={name,uri,type:'pdf',u8:null};
         showPdf(info);
+        editableFor('pdf');
         addRecent(name, uri, 'pdf');
         loading(false);
         if (!MODE.present) posRestore();

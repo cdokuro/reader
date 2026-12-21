@@ -1,4 +1,4 @@
-﻿// Annotations are drawn over the original PDF. Only modified pages need a canvas.
+// Annotations are drawn over the original PDF. Only modified pages need a canvas.
 window.PdfEdit = {
   async start(bytes, container, dirty) {
     const pages = Array.from(container.querySelectorAll('.pdfPage'));
@@ -7,25 +7,61 @@ window.PdfEdit = {
     const sizes = pdf.getPages().map(page => {
       const b = page.getCropBox(), angle = (page.getRotation().angle % 360 + 360) % 360;
       const w = angle % 180 ? b.height : b.width, h = angle % 180 ? b.width : b.height;
-      return { w, h, angle, x: b.x + ([90,180].includes(angle) ? b.width : 0),
+      return { b, w, h, angle, x: b.x + ([90,180].includes(angle) ? b.width : 0),
         y: b.y + (angle >= 180 ? b.height : 0) };
     });
     const tools = ReaderUI.tools(
       '<div class="toolRow"><select aria-label="PDF aracı"><option value="scroll">Kaydır</option>' +
-      '<option value="text">Metin ekle</option><option value="pen">Kalem / İmza</option>' +
+      '<option value="replace">Metni değiştir</option><option value="square">Kare</option><option value="rect">Dikdörtgen</option><option value="circle">Daire</option><option value="ellipse">Elips</option><option value="text">Metin ekle</option><option value="pen">Kalem / İmza</option>' +
       '<option value="mark">Vurgula</option><option value="cover">Beyazla kapat</option></select>' +
       '<button disabled>Geri al</button><button disabled>Yinele</button></div>' +
       '<div class="toolRow"><input type="text" placeholder="Eklenecek metin" aria-label="Metin" hidden>' +
       '<select aria-label="Yazı boyutu" hidden><option>10</option><option selected>14</option><option>18</option><option>24</option><option>36</option></select>' +
-      '<input type="color" aria-label="Renk" value="#163b78" hidden><span role="status"></span></div>');
+      '<input type="color" aria-label="Renk" value="#163b78" hidden><select id="paintMode" aria-label="Şekil biçimi" hidden><option value="edge">Sadece kenar</option><option value="fill">Sadece dolgu</option><option value="both">Kenar + dolgu</option></select><label hidden>İç <input type="color" aria-label="Dolgu rengi" value="#ffe192"></label><span role="status"></span></div>');
     const [mode, size] = tools.querySelectorAll('select'), [input, color] = tools.querySelectorAll('input');
     const [undo, redo] = tools.querySelectorAll('button'), hint = tools.querySelector('span');
     const edits = [], future = [], layers = new Map();
-    let current;
+    const shape = k => ['square','circle','ellipse','rect'].includes(k);
+    const fill = tools.querySelector('label input'), style = tools.querySelector('#paintMode');
+    style.onchange = () => {
+      fill.parentElement.hidden = !shape(mode.value) || style.value === 'edge';
+      color.hidden = shape(mode.value) ? style.value === 'fill' : !['pen','text'].includes(mode.value);
+    };
+    const cache = new Map();
+    let current, busy=false;
+    async function replace(i,[px,py]) {
+      if (busy) return;
+      busy=true;
+      hint.textContent='Metin aranıyor…';
+      try {
+        const lib=await import('./pdf/text.js');
+        if (!cache.has(i)) cache.set(i,await lib.read(bytes,i));
+        const {b,angle}=sizes[i];
+        const display=(x,y)=> {
+          const u=x-b.x,v=y-b.y;
+          return angle===90?[v,u]:angle===180?[b.width-u,v]:angle===270?[b.height-v,b.width-u]:[u,b.height-v];
+        };
+        const hits=[];
+        for (const row of cache.get(i)) {
+          const [x1,y1]=display(row.l,row.y),[x2,y2]=display(row.r,row.h);
+          const x=Math.min(x1,x2), y=Math.min(y1,y2), w=Math.abs(x1-x2), h=Math.abs(y1-y2);
+          if(px>=x-3 && px<=x+w+3 && py>=y-3 && py<=y+h+3) hits.push({row,x,y,w,h});
+        }
+        if(!hits.length){hint.textContent=cache.get(i).length?'Yazının üzerine dokunun.':'Bu sayfada düzenlenebilir yazı yok.';return;}
+        const hit=hits.sort((a,b)=>a.w*a.h-b.w*b.h)[0];
+        const prev=edits.filter(a=>a.i===i && a.row===hit.row).pop();
+        const old=prev?prev.text:hit.row.text;
+        hint.textContent='Değiştirmek için yazıya dokunun.';
+        const text=prompt('Metni değiştir · Silmek için boş bırakın',old);
+        if(text===null || text===old)return;
+        edits.push({...hit,i,text,kind:'replace'});future.length=0;refresh(i);
+      } catch(e){hint.textContent='Metin açılamadı. Bağlantıyı kontrol edin.';console.error(e);}
+      finally {busy=false;}
+    }
     mode.onchange = () => {
       input.hidden = size.hidden = mode.value !== 'text';
-      color.hidden = !['pen','text'].includes(mode.value);
-      hint.textContent = {scroll:'Araç seçin, sayfaya dokunun.',text:'',pen:'Çizmek için sürükleyin.',
+      style.hidden=!shape(mode.value); style.onchange();
+      hint.textContent = shape(mode.value)?'':{replace:'Değiştirmek için yazıya dokunun.',scroll:'Araç seçin, sayfaya dokunun.',text:'',pen:'Çizmek için sürükleyin.',
         mark:'Vurgulanacak alanı sürükleyin.',cover:'Alttaki metin silinmez, kopyalanabilir.'}[mode.value];
       pages.forEach(p => {
         p.style.touchAction = mode.value === 'scroll' ? 'auto' : 'none';
@@ -36,7 +72,8 @@ window.PdfEdit = {
       if (!input.hidden) input.focus();
     };
     mode.onchange();
-    function paint(a) {
+    function paint(a,exporting=false) {
+      if(exporting && a.kind === "replace") return;
       const {i,points,kind} = a, {w,h} = sizes[i];
       if (!layers.has(i)) {
         const c = document.createElement('canvas'), scale = Math.min(2.5, 2400 / Math.max(w,h));
@@ -45,8 +82,24 @@ window.PdfEdit = {
       }
       const c = layers.get(i), ctx = c.getContext('2d');
       ctx.setTransform(c.width/w,0,0,c.height/h,0,0);
+      if(kind==='replace'){
+        ctx.fillStyle='#fff';ctx.fillRect(a.x,a.y,a.w,a.h);
+        ctx.font=(a.h*.94)+'px sans-serif';ctx.textBaseline='middle';ctx.fillStyle='#182638';
+        ctx.fillText(a.text,a.x,a.y+a.h/2,a.w);return;
+      }
       const [x,y] = points[0], [endX,endY] = points[points.length-1];
-      if (kind === 'text') {
+      if(shape(kind)) {
+        let dx=endX-x,dy=endY-y;
+        if(kind==='circle'||kind==='square'){
+          const side=Math.min(Math.abs(dx),Math.abs(dy));
+          dx=Math.sign(dx)*side;dy=Math.sign(dy)*side;
+        }
+        ctx.beginPath();
+        if(kind==='circle'||kind==='ellipse') ctx.ellipse(x+dx/2,y+dy/2,Math.abs(dx/2),Math.abs(dy/2),0,0,2*Math.PI);
+        else ctx.rect(x,y,dx,dy);
+        if(a.style!=='edge'){ctx.fillStyle=a.fill;ctx.fill();}
+        if(a.style!=='fill'){ctx.strokeStyle=a.color;ctx.lineWidth=2;ctx.stroke();}
+      } else if (kind === 'text') {
         ctx.fillStyle = a.color; ctx.font = a.size + 'px sans-serif'; ctx.textBaseline = 'top';
         ctx.fillText(a.text,Math.max(0,Math.min(x,w-ctx.measureText(a.text).width-2)),Math.min(y,h-a.size*1.25),w-2);
       } else if (kind === 'pen') {
@@ -76,8 +129,9 @@ window.PdfEdit = {
         if (current || e.button !== 0 || mode.value === 'scroll') return;
         e.preventDefault();
         if (mode.value === 'text' && !input.value.trim()) { input.focus(); return; }
+        if(mode.value==="replace"){replace(i,point(e));return;}
         p.setPointerCapture(e.pointerId);
-        current = {i,id:e.pointerId,kind:mode.value,points:[point(e)],text:input.value,size:+size.value,color:color.value};
+        current = {i,style:style.value,fill:fill.value,id:e.pointerId,kind:mode.value,points:[point(e)],text:input.value,size:+size.value,color:color.value};
         refresh(i);
       };
       p.onpointermove = e => {
@@ -101,10 +155,20 @@ window.PdfEdit = {
     });
     return {
       async save() {
-        const out = await PDFLib.PDFDocument.load(bytes);
-        for (const i of new Set(edits.map(a => a.i))) {
+        const changes=edits.filter(a=>a.kind==='replace'), annotations=edits.filter(a=>a.kind!=='replace');
+        const base=changes.length?await (await import('./pdf/text.js')).write(bytes,changes):bytes;
+        if(!annotations.length)return {bytes:base,mime:'application/pdf'};
+        const out = await PDFLib.PDFDocument.load(base);
+        for (const i of new Set(annotations.map(a => a.i))) {
           const {x,y,w,h,angle} = sizes[i];
-          const image = await out.embedPng(layers.get(i).toDataURL());
+          const c=layers.get(i);
+          let data;
+          try {
+            c.getContext('2d').clearRect(0,0,w+1,h+1);
+            annotations.filter(a=>a.i===i).forEach(a=>paint(a,true));
+            data=c.toDataURL();
+          } finally {refresh(i);}
+          const image = await out.embedPng(data);
           out.getPage(i).drawImage(image,{ x,y,width:w,height:h,rotate:PDFLib.degrees(angle) });
         }
         return { bytes:await out.save(), mime:'application/pdf' };

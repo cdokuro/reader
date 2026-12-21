@@ -17,7 +17,7 @@ echo "[1/6] Kaynaklar derleniyor"
 
 echo "[2/6] Bağlanıyor"
 # APK varlıkları: assets/ + web sürümünün PDF motoru (Android'in PDF çizicisi açamazsa yedek)
-mkdir -p build/assets && cp -r assets/. build/assets/ && cp -r web/pdf build/assets/pdf
+mkdir -p build/assets && cp -r assets/. build/assets/ && cp -r web/pdf build/assets/pdf && cp web/pdf-edit.js web/web.css build/assets/
 "$BT/aapt2$EXE" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml \
   -A build/assets --java build/gen build/res.zip --min-sdk-version 26 --target-sdk-version 35 ${DEBUG:+--debug-mode}
 

@@ -241,6 +241,7 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
         applyWebBg();
         web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebChromeClient(new android.webkit.WebChromeClient());
         web.setWebViewClient(new LocalClient());
         web.setFindListener((active, count, done) -> {
             if (!jsSearch && done) searchCount.setText(count == 0 ? "0" : (active + 1) + "/" + count);
@@ -973,6 +974,10 @@ public class MainActivity extends Activity {
 
     private void askSave(byte[] bytes, String suggested, String mime) {
         pendingSave = bytes;
+        if ("application/pdf".equals(mime) || mime.contains("wordprocessingml") || mime.contains("ms-word")) {
+            createNew(suggested, mime);
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Kaydet")
                 .setMessage(isSheet() ? "Not: Değerler ve formüller korunur; hücre renkleri ve yazı biçimleri kaybolabilir."
