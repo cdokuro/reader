@@ -14,15 +14,17 @@ Android uygulaması (APK) ve iPhone / tarayıcı için kurulabilir web uygulamas
 Uygulamanın internet izni yoktur; dosyalar hiçbir sunucuya gönderilmez. Web sürümünde dosyalar tarayıcının
 kendi deposunda (IndexedDB) tutulur.
 
-## Tarayıcıda düzenleme
+## Web ve Android üzerinde düzenleme
 
-Dosyayı açıp üstteki **Düzenle** düğmesini kullanın. **Kopyayı kaydet** veya Ctrl+S ile yeni dosya indirilir ve son dosyalara eklenir. Asıl dosya değişmez.
+Dosyayı açıp üstteki **Düzenle** düğmesini kullanın. Tarayıcıda **Kopyayı kaydet** veya Ctrl+S ile yeni dosya indirilir ve son dosyalara eklenir. Android’de **Kaydet** ile yeni dosyanın konumunu seçin. Asıl dosya değişmez.
 
 - Word'de paragrafın metnini, yazı boyutunu, kalın, italik, altı çizili biçimini ve hizasını değiştirin veya **+ Paragraf** ile altına yazın. Düzenlenen paragrafta karışık biçimler ilk kelimenin biçimine dönüşebilir. Eski .doc dosyalarından yalnızca metin alınarak .docx oluşturulur.
 - PDF'de **Metin ekle** ile yazıp sayfaya dokunun. Kalem, elle imza, vurgu veya beyaz kapatma için sürükleyin. Sayfalar arasında gezinmek için **Kaydır** aracına dönün. Kaydetmeden önce geri alabilir ve yineleyebilirsiniz.
-- PDF eklemeleri görüntü olarak kaydedilir. Beyaz kapatma alttaki veriyi silmez. Gizli bilgi sansürlemek için kullanmayın. Çizilen imza elektronik imza değildir.
+- **Metni değiştir** aracını seçip PDF’deki yazıya dokunun. Açılan metin parçasını değiştirin veya boş bırakarak silin. Taranmış görüntüler ve iç içe nesneler desteklenmez. Yeni yazı Noto Sans ile eski alana sığdırılır. Yazı biçimi ve okuma sırası değişebilir.
+- **Kare, dikdörtgen, daire veya elips** seçin. Kenar, dolgu veya ikisi için renk belirleyip çapraz sürükleyin.
+- Kalem, yeni not ve şekil eklemeleri görüntü olarak kaydedilir. Beyaz kapatma alttaki veriyi silmez. Gizli bilgi sansürlemek için kullanmayın. Çizilen imza elektronik imza değildir.
 
-PDF yazma için pdf-lib 1.17.1 kullanılır (MIT, web/pdf/pdf-lib-LICENSE.md).
+Metin için @embedpdf/pdfium 2.15.1 ve Noto Sans kullanılır. Lisanslar web/pdf dizinindedir. PDF yazma için pdf-lib 1.17.1 kullanılır (MIT, web/pdf/pdf-lib-LICENSE.md).
 
 ## İndir
 
