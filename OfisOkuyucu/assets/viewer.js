@@ -387,7 +387,17 @@
   function showNote(msg) {
     content.innerHTML = '<div class="error" style="color:#4a5568"><b>Gösterilecek içerik yok</b><p>' + esc(msg) + '</p></div>';
   }
+  function showArticle(html, cls) {
+    var article = document.createElement('article');
+    article.className = cls;
+    article.appendChild(ReaderFilter.document(html));
+    content.replaceChildren(article);
+  }
   function showImage(u8, mime) {
+    if (mime === 'image/svg+xml') {
+      var svg = ReaderFilter.drawing(decodeText(u8));
+      u8 = new XMLSerializer().serializeToString(svg);
+    }
     var url = URL.createObjectURL(new Blob([u8], { type: mime }));
     content.innerHTML = '<div class="imgView"><img alt="" src="' + url + '"></div>';
   }
@@ -412,7 +422,7 @@
       styleMap: ['p[style-name=\'Title\'] => h1.title:fresh', 'p[style-name=\'Subtitle\'] => h2.subtitle:fresh']
     });
     var html = res.value || '<p><i>Belge boş görünüyor.</i></p>';
-    content.innerHTML = '<article class="page">' + html + '</article>';
+    showArticle(html, 'page');
   }
   function showDoc(u8) {
     var text = Legacy.readDoc(u8);
@@ -532,7 +542,7 @@
     var html = '';
     try { html = rtfToHtml(u8); } catch (e) { console.warn('RTF', e); }
     if (!html.replace(/<[^>]+>|&nbsp;/g, '').trim()) html = '<p><i>Belgede metin bulunamadı.</i></p>';
-    content.innerHTML = '<article class="page rtf">' + html + '</article>';
+    showArticle(html, 'page rtf');
   }
 
   /* ---------- Metin ---------- */
@@ -1157,7 +1167,7 @@
         var box = document.createElement('div');
         box.className = 'drawing';
         box.style.cssText = 'left:' + left + 'px;top:' + top + 'px;width:' + d.w + 'px;height:' + d.h + 'px';
-        if (d.svg) box.innerHTML = d.svg;
+        if (d.svg) box.replaceChildren(ReaderFilter.drawing(d.svg));
         else if (d.img) { var im = new Image(); im.src = d.img; im.alt = ''; box.appendChild(im); }
         layer.appendChild(box);
       });
