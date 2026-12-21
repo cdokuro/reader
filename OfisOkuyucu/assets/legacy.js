@@ -16,7 +16,7 @@
   var dec16 = new TextDecoder('utf-16le');
 
   /* ---------- Word 97-2003 (.doc) ---------- */
-  function readDoc(bytes) {
+  function readDoc(bytes, opts) {
     var cfb = openCfb(bytes);
     var wd = stream(cfb, 'WordDocument');
     if (!wd) throw new Error('Bu bir Word belgesi değil.');
@@ -58,10 +58,12 @@
       text = dec1252.decode(wd.subarray(fcMin, fcMin + ccpText));
     }
     if (ccpText && ccpText < text.length) text = text.substring(0, ccpText);
-    return cleanWordText(text);
+    return cleanWordText(text, opts);
   }
 
-  function cleanWordText(t) {
+  // opts.tables: hücre sonu (0x07) işaretini korur; düzenleyici bununla tabloyu yeniden kurar
+  function cleanWordText(t, opts) {
+    var keep7 = opts && opts.tables;
     var out = '', depth = [];
     for (var i = 0; i < t.length; i++) {
       var c = t.charCodeAt(i);
@@ -71,7 +73,7 @@
       if (depth.length && depth[depth.length - 1]) continue;  // alan kodu atlanır
       if (c === 0x0D || c === 0x0B) out += '\n';
       else if (c === 0x0C) out += '\n\n';
-      else if (c === 0x07) out += '\t';
+      else if (c === 0x07) out += keep7 ? '\x07' : '\t';
       else if (c === 0x09) out += '\t';
       else if (c === 0x1E) out += '-';
       else if (c === 0x1F) continue;

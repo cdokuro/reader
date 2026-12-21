@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.ofis.okuyucu"
-    android:versionCode="9"
-    android:versionName="2.5.1">
+    android:versionCode="10"
+    android:versionName="2.6">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -24,7 +24,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- "Birlikte aç" menüsünde görünmek için (Word, Excel, PowerPoint, OpenDocument, RTF, PDF, metin; eski .doc/.ppt dahil) -->
+            <!-- "Birlikte aç" menüsünde görünmek için (Word, Excel, PowerPoint, OpenDocument, RTF, PDF, metin, resim; eski .doc/.ppt dahil) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -77,6 +77,12 @@
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/svg+xml" />
+                <data android:mimeType="image/bmp" />
             </intent-filter>
 
             <!-- "Paylaş" menüsünden gelen dosyalar -->
@@ -129,6 +135,12 @@
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/svg+xml" />
+                <data android:mimeType="image/bmp" />
             </intent-filter>
         </activity>
     </application>

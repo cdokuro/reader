@@ -2,10 +2,10 @@
 window.PdfEdit = {
   async start(bytes, container, dirty) {
     const pages = Array.from(container.querySelectorAll('.pdfPage'));
-    const pdf = await PDFLib.PDFDocument.load(bytes);
-    if (pages.length !== pdf.getPageCount()) throw new Error('Sayfa sayıları eşleşmedi.');
-    const sizes = pdf.getPages().map(page => {
-      const b = page.getCropBox(), angle = (page.getRotation().angle % 360 + 360) % 360;
+    // PDFium opens owner-password (permissions-only) files too; pdf-lib refused them.
+    const boxes = await (await import('./pdf/text.js')).info(bytes);
+    if (pages.length !== boxes.length) throw new Error('Sayfa sayıları eşleşmedi.');
+    const sizes = boxes.map(({b, angle}) => {
       const w = angle % 180 ? b.height : b.width, h = angle % 180 ? b.width : b.height;
       return { b, w, h, angle, x: b.x + ([90,180].includes(angle) ? b.width : 0),
         y: b.y + (angle >= 180 ? b.height : 0) };
@@ -169,7 +169,12 @@ window.PdfEdit = {
         }
         if (e.type === 'pointerup') {
           current.points.push(point(e));
-          edits.push(current); future.length = 0;
+          const xs = current.points.map(q => q[0]), ys = current.points.map(q => q[1]);
+          const spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
+          // A tap without dragging would add an invisible shape; ignore it.
+          const empty = current.kind === 'pen' ? spanX + spanY < 1.5
+            : current.kind !== 'text' && (spanX < 2 || spanY < 2);
+          if (!empty) { edits.push(current); future.length = 0; }
         }
         current = null; refresh(i);
       };
@@ -177,22 +182,10 @@ window.PdfEdit = {
     return {
       async save() {
         const changes=edits.filter(a=>a.kind==='replace'), annotations=edits.filter(a=>a.kind!=='replace');
-        const base=changes.length?await (await import('./pdf/text.js')).write(bytes,changes):bytes;
-        if(!annotations.length)return {bytes:base,mime:'application/pdf'};
-        const out = await PDFLib.PDFDocument.load(base);
-        for (const i of new Set(annotations.map(a => a.i))) {
-          const {x,y,w,h,angle} = sizes[i];
-          const c=layers.get(i);
-          let data;
-          try {
-            c.getContext('2d').clearRect(0,0,w+1,h+1);
-            annotations.filter(a=>a.i===i).forEach(a=>paint(a,true));
-            data=c.toDataURL();
-          } finally {refresh(i);}
-          const image = await out.embedPng(data);
-          out.getPage(i).drawImage(image,{ x,y,width:w,height:h,rotate:PDFLib.degrees(angle) });
-        }
-        return { bytes:await out.save(), mime:'application/pdf' };
+        if(!edits.length)return {bytes,mime:'application/pdf'};
+        // One PDFium pass: replaced text, then shapes, ink and text as real vector objects.
+        const out=await (await import('./pdf/text.js')).write(bytes,changes,annotations,sizes);
+        return { bytes:out, mime:'application/pdf' };
       }
     };
   }

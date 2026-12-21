@@ -60,9 +60,24 @@
   window.addEventListener('resize', place);
   // belgenin üstü çubuğun altında kalmasın (açılış ölçeğine göre)
   // (iOS sayfayı ekrana sığdırma ölçeğini yüklemeden sonra uygular; onu baştan hesapla)
-  var cw = document.documentElement.clientWidth || 1;
-  var s0 = Math.min(vv ? vv.scale : 1, (screen.width || cw) / cw, 1);
-  document.body.style.paddingTop = Math.round(barH / s0) + 'px';
+  // Ekran döndürülünce ölçek değişir; boşluk yeniden hesaplanır (yakınlaştırmada değil).
+  var s0 = 1, lastW = 0;
+  function pad() {
+    var cw = document.documentElement.clientWidth || 1;
+    var land = window.matchMedia ? matchMedia('(orientation: landscape)').matches : window.innerWidth > window.innerHeight;
+    var sw = screen.width && screen.height ? (land ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) : cw;
+    s0 = Math.min(vv ? vv.scale : 1, sw / cw, 1);
+    var tools = $('editTools'), th = tools && !tools.hidden ? tools.offsetHeight : 0;
+    var div = th && (UI.kind === 'docx' || UI.kind === 'doc') ? 1 : s0;
+    document.body.style.paddingTop = Math.round((barH + th) / div) + 'px';
+    lastW = window.innerWidth;
+  }
+  pad();
+  var padT = 0;
+  function repad() { clearTimeout(padT); padT = setTimeout(pad, 350); }
+  window.addEventListener('orientationchange', repad);
+  // klavye açılınca yalnız yükseklik değişir; o durumda dokunma
+  window.addEventListener('resize', function () { if (window.innerWidth !== lastW) repad(); });
   if (present) { $('wbar').hidden = true; $('wExit').hidden = false; }
 
   /* ---------- Yardımcılar ---------- */
@@ -125,7 +140,7 @@
     var tools = $('editTools');
     tools.innerHTML = html;
     tools.hidden = false;
-    document.body.style.paddingTop = Math.round((barH + tools.offsetHeight) / (UI.kind==='docx'||UI.kind==='doc'?1:s0)) + 'px';
+    pad();
     return tools;
   };
   $('wMore').onclick = function () {
@@ -245,14 +260,25 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
   }
   function saveFile(b64, suggested, mime) {
-    var file = new File([b64ToBytes(b64)], suggested || A.getName(), { type: mime || 'application/octet-stream' });
+    var name = suggested || A.getName();
+    var file = new File([b64ToBytes(b64)], name, { type: mime || 'application/octet-stream' });
     var id = A.getUri().slice(4);
-    // cihazdaki kopyayı da güncelle: ana ekrandan yeniden açınca değişiklikler görünsün
-    var keep = window.ReaderStore && id ? ReaderStore.put(id, A.getName(), file) : Promise.resolve();
-    keep.catch(function () { }).then(function () {
-      window.onSaved && window.onSaved();
+    // Özgün kayıt korunur: ilk kayıtta "(düzenlendi)" adıyla yeni bir kopya açılır,
+    // sonraki kayıtlar aynı kopyanın üzerine yazar (Word ve PDF ile aynı davranış).
+    var same = name === A.getName();
+    var target = same ? id : (window.ReaderStore ? ReaderStore.idFor(file) + '-' + Date.now().toString(36) : '');
+    var keep = window.ReaderStore && target ? ReaderStore.put(target, name, file) : Promise.resolve();
+    keep.then(function () { return true; }, function () { return false; }).then(function (stored) {
+      if (stored && !same) {
+        var url = new URL(location.href);
+        url.searchParams.set('id', target); url.searchParams.set('n', name);
+        history.replaceState(null, '', url);
+        $('wTitle').textContent = name;
+        document.title = name + ' · Reader';
+        window.onSaved && window.onSaved('web:' + target, name);
+      } else window.onSaved && window.onSaved();
       UI.setDirty(false);
-      toast('Kaydedildi: ' + file.name);
+      toast('Kaydedildi: ' + name);
     });
     deliver(file);
   }
@@ -277,7 +303,7 @@
     $('wOutline').hidden = !ST.outline;
     $('editTools').hidden = true;
     $('editTools').textContent = '';
-    document.body.style.paddingTop = Math.round(barH / s0) + 'px';
+    pad();
   };
   UI.saveFile = saveFile;
   UI.saveCopy = async function (file) {
@@ -289,6 +315,7 @@
     url.searchParams.set('id', copyId); url.searchParams.set('n', file.name);
     history.replaceState(null, '', url);
     $('wTitle').textContent = file.name;
+    document.title = file.name + ' · Reader';
     window.onSaved('web:' + copyId, file.name);
     if(ios)sheet('Kopya son dosyalara kaydedildi',[
       {t:'Paylaş / Dosyalara Kaydet',direct:true,fn:function(){deliver(file);}},

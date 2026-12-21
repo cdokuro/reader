@@ -75,6 +75,8 @@ body.viewerBody #content.editing:has(.edDoc) { padding:12px 10px 100px; }
 .editing .editNote { width:auto;max-width:800px;font-size:16px; }
 .edDoc .edPara { min-height:44px;overflow-wrap:anywhere;scroll-margin-top:190px; }
 .edDoc .wordBullet::before { content:"•  ";color:#326ba6; }
+.edDoc .edNote { font-style:italic;background:#fff9e6;border-left:3px solid #e2b93b;padding-left:8px; }
+html.night .edDoc .edNote { background:#2d2817; }
 .edDoc .h1,.edDoc .h2,.edDoc .h3 { color:#356395; }
 html.night .edDoc .edPara span { color:inherit!important; }
 .wordTable { overflow:auto;margin:12px 0; }

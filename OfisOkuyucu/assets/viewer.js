@@ -50,7 +50,7 @@
     pptx: ['lib/jszip.min.js', 'chart.js', 'pptx.js'],
     legacy: ['lib/xlsx.full.min.js', 'legacy.js'],
     odf: ['lib/jszip.min.js', 'odf.js'],
-    pdfEdit: ['pdf/pdf-lib.min.js', 'pdf-edit.js'],
+    pdfEdit: ['pdf-edit.js'],
     edit: ['lib/jszip.min.js', 'docedit.js']
   };
   var loaded = {};
@@ -188,13 +188,57 @@
     try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
     catch (e) { return new TextDecoder('windows-1254').decode(u8); } // Türkçe ANSI
   }
+  // Metin dosyasının kodlaması ve satır sonu: kaydederken özgün biçim korunsun
+  function textFormat(u8) {
+    var enc;
+    if (u8[0] === 0xFF && u8[1] === 0xFE) enc = 'utf-16le';
+    else if (u8[0] === 0xFE && u8[1] === 0xFF) enc = 'utf-16be';
+    else if (u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) enc = 'utf-8-bom';
+    else { try { new TextDecoder('utf-8', { fatal: true }).decode(u8); enc = 'utf-8'; } catch (e) { enc = 'windows-1254'; } }
+    var s = decodeText(u8.subarray(0, 65536));
+    return { enc: enc, eol: /\r\n/.test(s) ? '\r\n' : (/\r(?!\n)/.test(s) && !/\n/.test(s) ? '\r' : '\n') };
+  }
+  var CP1254 = null;
+  function encodeText(str, fmt) {
+    fmt = fmt || { enc: 'utf-8', eol: '\n' };
+    str = String(str).replace(/^\ufeff/, '').replace(/\r\n|\r|\n/g, fmt.eol || '\n');
+    var enc = fmt.enc, out, i;
+    if (enc === 'windows-1254') {
+      if (!CP1254) {
+        CP1254 = {};
+        var hi = new Uint8Array(128); for (i = 0; i < 128; i++) hi[i] = 128 + i;
+        var dec = new TextDecoder('windows-1254').decode(hi);
+        for (i = 0; i < dec.length; i++) if (dec.charCodeAt(i) !== 0xFFFD) CP1254[dec.charAt(i)] = 128 + i;
+      }
+      out = new Uint8Array(str.length);
+      for (i = 0; i < str.length; i++) {
+        var c = str.charCodeAt(i);
+        if (c < 128) out[i] = c;
+        else if (CP1254[str.charAt(i)] != null) out[i] = CP1254[str.charAt(i)];
+        else { enc = 'utf-8-bom'; break; } // bu kodlamada olmayan karakter: Excel'in tanıdığı UTF-8 (BOM) ile yaz
+      }
+      if (enc === 'windows-1254') return out;
+    }
+    if (enc === 'utf-16le' || enc === 'utf-16be') {
+      out = new Uint8Array(2 + str.length * 2);
+      var le = enc === 'utf-16le';
+      out[0] = le ? 0xFF : 0xFE; out[1] = le ? 0xFE : 0xFF;
+      for (i = 0; i < str.length; i++) { var u = str.charCodeAt(i); out[2 + i * 2] = le ? u & 255 : u >> 8; out[3 + i * 2] = le ? u >> 8 : u & 255; }
+      return out;
+    }
+    var b = new TextEncoder().encode(str);
+    if (enc !== 'utf-8-bom') return b;
+    out = new Uint8Array(b.length + 3); out.set([0xEF, 0xBB, 0xBF]); out.set(b, 3);
+    return out;
+  }
+  window.ReaderText = { format: textFormat, encode: encodeText };
 
   /* ---------- Açma ---------- */
   // Kütüphanelerin İngilizce/teknik hatalarını anlaşılır Türkçeye çevir
   function friendly(e, type) {
     var m = e && e.message ? e.message : String(e);
     if (/memory|allocation|RangeError|out of bounds/i.test(m)) return 'Cihazın belleği bu dosya için yetersiz kaldı.';
-    if (/zip|central directory|EOCD|Corrupted|end of data|invalid.*archive/i.test(m)) return 'Dosya bozuk ya da yarım inmiş görünüyor (arşiv yapısı okunamadı). Dosyayı yeniden indirip deneyin.';
+    if (/zip|central directory|EOCD|Corrupted|end of data|invalid.*archive|compressed size|bad compressed|invalid.*size|unexpected end|truncated|invalid (block|distance|code)|incorrect header/i.test(m)) return 'Dosya bozuk ya da yarım inmiş görünüyor (arşiv yapısı okunamadı). Dosyayı yeniden indirip deneyin.';
     if (/password|encrypt/i.test(m)) return 'Bu dosya parola ile korunuyor. Parolasız bir kopyasını açmayı deneyin.';
     if (/body element|not a Word|not a valid spreadsheet|Cannot find file|not.*presentation/i.test(m)) return 'Dosyanın içeriği uzantısıyla uyuşmuyor ya da dosya bozuk.';
     if (type === 'pdf' && /invalid|parse|xref|trailer/i.test(m)) return 'Bu PDF açılamadı; dosya bozuk ya da eksik görünüyor.';
@@ -211,6 +255,7 @@
     POS.ready = false;
     DOC = { u8: u8, name: name, uri: uri, type: type, ed: null, saved: null };
     X.wb = null; X.book = null; X.vUpdate = null;
+    X.csvFmt = type === 'csv' ? textFormat(u8) : null;
     var kind = { docx: 'word', doc: 'word', rtf: 'word', odt: 'word', pptx: 'ppt', ppt: 'ppt', odp: 'ppt', xlsx: 'excel', xls: 'excel', csv: 'excel', pdf: 'pdf' }[type] || 'text';
     tabs.hidden = true;
     content.className = '';
@@ -284,7 +329,7 @@
       X.vUpdate = null;
       content.className = 'editing';
       var src = DOC.saved || DOC.u8;
-      if (DOC.editKind === 'doc') src = await DocEdit.convert(Legacy.readDoc(src));
+      if (DOC.editKind === 'doc') src = await DocEdit.convert(Legacy.readDoc(src, { tables: true }));
       DOC.ed = await DocEdit.start(DOC.editKind === 'doc' ? 'docx' : DOC.editKind, src, DOC.name, content, function () { if (isAndroid) Android.setDirty(true); }, decodeText);
       window.scrollTo(0, 0);
     } catch (e) {
@@ -537,7 +582,7 @@
     tabs.innerHTML = '';
     names.forEach(function (n, i) {
       var b = document.createElement('button');
-      b.textContent = n;
+      b.textContent = sheetLabel(n, i);
       b.onclick = function () { selectSheet(i); };
       tabs.appendChild(b);
     });
@@ -570,6 +615,13 @@
   }
 
   var ROW_H = 26, BUF = 80, VIRTUAL_MIN = 300;
+  var EMPTY_SHEET = 'Bu sayfa boş. Veri girmek için ' + (isAndroid && !Android.web ? 'üstteki <b>Düzenle</b> düğmesine' : 'sağ üstteki <b>⋮</b> menüsünden <b>Düzenle</b> seçeneğine') + ' basın.';
+  // Sayfa adları: denetim karakterli, bozuk ya da çok uzun adlar yerine "Sayfa N" göster
+  function sheetLabel(n, i) {
+    n = n == null ? '' : String(n);
+    if (!n.trim() || n.length > 31 || /[\u0000-\u001f\u007f-\u009f\ufffd\ud800-\udfff]/.test(n)) return 'Sayfa ' + (i + 1);
+    return n;
+  }
 
   // Tek bir kaydırma dinleyicisi; o an gösterilen sayfanın güncelleyicisini çağırır
   var vTick = false;
@@ -589,7 +641,7 @@
     X.vUpdate = null;
     if (!ws) return;
     if (!ws['!ref']) {
-      if (!X.edit) { content.className = ''; content.innerHTML = '<div class="error" style="color:#4a5568">Bu sayfa boş. Veri girmek için üstteki Düzenle düğmesine basın.</div>'; return; }
+      if (!X.edit) { content.className = ''; content.innerHTML = '<div class="error" style="color:#4a5568">' + EMPTY_SHEET + '</div>'; return; }
       ws['!ref'] = 'A1';
     }
     var range = XLSX.utils.decode_range(ws['!ref']);
@@ -831,8 +883,8 @@
     if (isAndroid) Android.setDirty(true);
   };
 
-  function utf8ToB64(str) {
-    var bytes = new TextEncoder().encode(str), bin = '';
+  function bytesToB64(bytes) {
+    var bin = '';
     for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(bin);
   }
@@ -844,7 +896,7 @@
       var fmt = fileFormat(X.name), b64;
       if (fmt.bt === 'csv') {
         var csv = XLSX.utils.sheet_to_csv(currentSheet(), { FS: X.csvFS });
-        b64 = utf8ToB64('﻿' + csv);
+        b64 = bytesToB64(encodeText(csv, X.csvFmt || { enc: 'utf-8-bom', eol: '\r\n' }));
       } else {
         b64 = XLSX.write(X.wb, { bookType: fmt.bt, type: 'base64', cellStyles: true, compression: true });
       }
@@ -932,7 +984,7 @@
     tabs.innerHTML = '';
     X.names.forEach(function (n, i) {
       var b = document.createElement('button');
-      b.textContent = n;
+      b.textContent = sheetLabel(n, i);
       b.onclick = function () { selectSheet(i); };
       tabs.appendChild(b);
     });
@@ -977,7 +1029,7 @@
     var drawings = (s.charts || s.images) ? JSON.parse(X.book.drawings(si)) : [];
     if (s.empty && !drawings.length && !X.edit) {
       content.className = '';
-      content.innerHTML = '<div class="error" style="color:#4a5568">Bu sayfa boş. Veri girmek için üstteki Düzenle düğmesine basın.</div>';
+      content.innerHTML = '<div class="error" style="color:#4a5568">' + EMPTY_SHEET + '</div>';
       return;
     }
     var r0 = s.empty ? 0 : s.r0, c0 = s.empty ? 0 : s.c0, r1 = s.empty ? 0 : s.r1, c1 = s.empty ? 0 : s.c1;
@@ -1158,9 +1210,10 @@
       : outExt === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12'
       : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     try {
-      var bytes = X.book.save(suggested), bin = '';
-      for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-      var b64 = btoa(bin);
+      var bytes = X.book.save(suggested);
+      // Motor CSV'yi BOM'suz UTF-8 yazar: özgün kodlamaya (ör. Windows-1254) geri çevir
+      if (outExt === 'csv' || outExt === 'tsv') bytes = encodeText(new TextDecoder().decode(bytes), X.csvFmt || { enc: 'utf-8-bom', eol: '\r\n' });
+      var b64 = bytesToB64(bytes);
       if (isAndroid) Android.saveFile(b64, suggested, mime);
       else { window.__lastSave = { b64: b64, name: suggested }; window.onSaved(); }
     } catch (e) { alert('Kaydedilemedi: ' + (e.message || e)); }
@@ -1214,7 +1267,7 @@
     try { wd = new m.WordDoc(u8); } catch (e) { console.warn('WordCraft açamadı', e); return false; }
     if (!wd.pages()) return false;
     var sizes = JSON.parse(wd.sizes());
-    P.word = wd;
+    P.word = wd; P.pdf = false;
     showPdf({ pages: sizes.length, sizes: sizes, text: true });
     return true;
   }
@@ -1235,11 +1288,12 @@
     if (!d.pages()) return false;
     var sizes = JSON.parse(d.sizes());
     P.word = { render: function (i, w, q) { return d.render(i, w, q); }, page_text: function (i) { return d.page_text(i); }, outline: function () { return '[]'; } };
+    P.pdf = true;
     showPdf({ pages: sizes.length, sizes: sizes, text: true });
     return true;
   }
   function showPdf(info) {
-    P.info = info; P.texts = null;
+    P.info = info; P.texts = null; P.cap = 0;
     var html = '<div class="pdfDoc">';
     for (var i = 0; i < info.pages; i++) {
       var s = info.sizes[i] || [612, 792];
@@ -1271,7 +1325,7 @@
     if (vv) vv.addEventListener('resize', function () {
       clearTimeout(t);
       t = setTimeout(function () {
-        var need = Math.min(3600, Math.round(docW * (window.devicePixelRatio || 2) * vv.scale * 1.1));
+        var need = Math.min(P.cap || 3600, Math.round(docW * (window.devicePixelRatio || 2) * vv.scale * 1.1));
         P.pages.forEach(function (p) {
           if (p._near && need > (p._w || P.W) * 1.25) loadPage(p, need);
         });
@@ -1297,11 +1351,23 @@
       page._queued = false;
       if (page._near !== false || page._print) {
         try {
-          var jpg = P.word.render(+page.dataset.i, page._w, 82);
+          var img = page.firstChild, want = page._w;
+          if (P.cap && !page._print) want = Math.min(want, P.cap);
+          // PDF: önce hızlı bir ön izleme çiz, keskin hâlini sonra kuyruğa koy (taranmış sayfalar yavaş çizilir)
+          var quick = P.pdf && !page._print && !img.getAttribute('src') && want > 1000;
+          var w = quick ? 900 : want, t0 = Date.now();
+          var jpg = P.word.render(+page.dataset.i, w, 82);
+          var dt = Date.now() - t0;
           var url = URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' }));
-          var img = page.firstChild, old = img.getAttribute('src');
+          var old = img.getAttribute('src');
           img.src = url;
           if (old && old.indexOf('blob:') === 0) URL.revokeObjectURL(old);
+          page._w = w;
+          if (quick) {
+            if (dt > 250 && !P.cap) P.cap = 1500; // ağır (resim) sayfalar: keskin çizimi sınırla
+            var sharp = Math.min(want, P.cap || want);
+            if (sharp > w) { page._w = sharp; page._queued = true; WQ.list.push(page); }
+          }
         } catch (e) { console.warn('sayfa çizilemedi', e); }
       }
       wordNext();
