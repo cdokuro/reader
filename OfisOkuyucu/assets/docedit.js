@@ -278,6 +278,8 @@
       const pre=range.cloneRange();pre.selectNodeContents(active);pre.setEnd(range.startContainer,range.startOffset);
       return [pre.toString().length,pre.toString().length+range.toString().length];
     }
+    // Use one proportional preview scale. The DOCX keeps its exact half-point value.
+    function previewSize(halfPoints) { return (+halfPoints * 8 / 9) + 'px'; }
     function render(el) {
       const p=list[el.dataset.i].p,frag=document.createDocumentFragment();
       const jc=val(prop(p,'pPr'),'jc');
@@ -289,7 +291,7 @@
         if(val(rp,'b'))span.style.fontWeight=on('b')?'bold':'normal';
         if(val(rp,'i'))span.style.fontStyle=on('i')?'italic':'normal';
         if(val(rp,'u')&&on('u'))span.style.textDecoration='underline';
-        if(+val(rp,'sz'))span.style.fontSize=Math.max(16,+val(rp,'sz')*2/3)+'px';
+        if(+val(rp,'sz'))span.style.fontSize=previewSize(val(rp,'sz'));
         const color=val(rp,'color');
         if(/^[0-9a-f]{6}$/i.test(color))span.style.color='#'+color;
         span.textContent=t.textContent;frag.append(span);
@@ -335,7 +337,7 @@
         if (key === 'b') active.style.fontWeight = on ? 'bold' : 'normal';
         if (key === 'i') active.style.fontStyle = on ? 'italic' : 'normal';
         if (key === 'u') active.style.textDecoration = on ? 'underline' : 'none';
-        if (key === 'sz') active.style.fontSize = Math.max(16,+value*2/3)+'px';
+        if (key === 'sz') active.style.fontSize = previewSize(value);
       }
       select(active); onDirty();
     }
@@ -359,11 +361,54 @@
       if(!sel.rangeCount)return;
       const r=sel.getRangeAt(0);
       if(!active.contains(r.commonAncestorContainer))return;
-      r.deleteContents();r.setEnd(active,active.childNodes.length);
-      const tail=r.extractContents().textContent;
-      syncText(list[active.dataset.i],active.textContent);
-      bar.querySelector('#newPara').click();
-      active.textContent=tail;
+      const original=active, it=list[original.dataset.i];
+      const prefix=r.cloneRange();
+      prefix.selectNodeContents(original);
+      prefix.setEnd(r.startContainer,r.startOffset);
+      const start=prefix.toString().length,end=start+r.toString().length;
+      syncText(it,original.textContent);
+      // Split the source XML, keeping each run's formatting on both sides.
+      const runs=textNodes(it.p,W_NS);
+      const next=addParagraph();
+      const pp=prop(it.p,'pPr');
+      if(pp && end<it.text.length){
+        const props=pp.cloneNode(true);
+        const section=prop(props,'sectPr');
+        if(section)section.remove();
+        next.p.appendChild(props);
+        active.classList.add(...(it.cls?[it.cls]:[]));
+        next.cls=it.cls;
+      }
+      let pos=0;
+      const space='http://www.w3.org/XML/1998/namespace';
+      for(const t of runs){
+        const text=t.textContent, run=t.parentNode;
+        const head=text.slice(0,Math.max(0,start-pos));
+        const tail=text.slice(Math.max(0,end-pos));
+        pos+=text.length;
+        if(head===text)continue;
+        if(tail){
+          const copy=run.cloneNode(false),pr=prop(run,'rPr'),node=t.cloneNode(false);
+          if(pr)copy.appendChild(pr.cloneNode(true));
+          node.textContent=tail;
+          node.setAttributeNS(space,'xml:space','preserve');
+          copy.appendChild(node);
+          const parent=run.parentNode;
+          if(parent.localName==='hyperlink'){
+            const link=parent.cloneNode(false);
+            link.appendChild(copy);next.p.appendChild(link);
+          }else next.p.appendChild(copy);
+        }
+        if(head){
+          t.textContent=head;t.setAttributeNS(space,'xml:space','preserve');
+        }else{
+          t.remove();
+          if(Array.from(run.children).every(c=>c.localName==='rPr'))run.remove();
+        }
+      }
+      it.text=paraText(it.p,W_NS);
+      next.text=paraText(next.p,W_NS);
+      render(original);render(active);select(active);
       sel.collapse(active,0);
     }
     if (list.length) select(root.querySelector('.edPara'));
@@ -374,7 +419,8 @@
     });
     size.onchange = () => { if (size.value) change('sz',String(+size.value * 2)); };
     align.onchange = () => change('jc',align.value);
-    bar.querySelector('#newPara').onclick = () => {
+    bar.querySelector('#newPara').onclick = addParagraph;
+    function addParagraph() {
       if (!active) return;
       const it = list[+active.dataset.i], p = it.p.ownerDocument.createElementNS(W_NS,'w:p');
       it.p.parentNode.insertBefore(p,it.p.nextSibling);
@@ -382,6 +428,7 @@
       el.removeAttribute('style'); el.classList.value = 'edPara' + (it.inTable ? ' inTable' : '');
       el.dataset.i = list.length; list.push({p,text:'',inTable:it.inTable});
       active.after(el); select(el); el.focus(); el.scrollIntoView({block:'nearest'}); onDirty();
+      return list[el.dataset.i];
     };
   }
 
